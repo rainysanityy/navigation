@@ -49,6 +49,7 @@
 
 <section id="pick" class="panel dock" hidden>
   <h2 id="pickName">Markierter Ort</h2><p id="pickSub"></p>
+  <div id="pickInfo" hidden></div>
   <div class="row mt">
     <button class="btn pri" id="pickGo">Route hierhin</button>
     <button class="btn" id="pickSave">Speichern</button>
@@ -177,6 +178,8 @@
     <button class="sw" role="switch" data-o="traffic"><span>Autobahn-Meldungen anzeigen<small>Baustellen, Sperrungen und Warnungen der Autobahn GmbH, nur deutsche Autobahnen. Sendet die Nummern der Autobahnen auf deiner Route an verkehr.autobahn.de.</small></span><i></i></button>
 
     <button class="sw" role="switch" data-o="stops"><span>Tankstellen und Rastplätze an der Route<small>Fragt während der Zielführung einen weiteren Dienst (Overpass) ab und sendet dazu den Verlauf der nächsten 80 km deiner Route.</small></span><i></i></button>
+
+    <button class="sw" role="switch" data-o="poiInfo"><span>Details zu Orten laden<small>Öffnungszeiten, Adresse, Telefon und Ausstattung beim Antippen eines Ortes. Sendet dessen Position an einen weiteren Dienst (Overpass).</small></span><i></i></button>
 
     <h3>Datenschutz</h3>
     <button class="sw" role="switch" data-o="typeahead"><span>Suchvorschläge beim Tippen<small>Sendet jede Eingabe an den Suchdienst. Aus: Suche erst mit Enter oder Lupe.</small></span><i></i></button>

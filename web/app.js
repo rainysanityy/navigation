@@ -21,7 +21,7 @@ function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS)
 loadCfg();
 // Nachschlagen nur über eigene Schlüssel einer Tabelle (keine geerbten wie "constructor")
 const own = (table, k) => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(table, k)) ? table[k] : undefined;
-const OPT_DEFAULTS = Object.freeze({northUp:false, mapLook:true, limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false});
+const OPT_DEFAULTS = Object.freeze({northUp:false, mapLook:true, limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, poiInfo:false, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false});
 // Nur bekannte Schalter mit echten Ja/Nein-Werten übernehmen
 const OPT = {};
 { const saved = store.get('opt', null); for(const k of Object.keys(OPT_DEFAULTS)) OPT[k] = (saved && typeof saved === 'object' && typeof own(saved, k) === 'boolean') ? saved[k] : OPT_DEFAULTS[k]; }
@@ -308,7 +308,7 @@ async function initMap(){
       if(alt.length){ pickRoute(alt[0].properties.i); return; }
     }
     const f = (S.route && !S.addVia) ? null : poiAt(e.point);   // Geschäft, Restaurant usw. direkt aus den Kartendaten
-    if(f){ const p = poiPlace(f); openPick({lat:p.lat, lng:p.lon}, {name:p.name, sub:p.sub, stay:true}); }
+    if(f){ const p = poiPlace(f); openPick({lat:p.lat, lng:p.lon}, {name:p.name, sub:p.sub, stay:true, poi:true}); }
     else openPick(e.lngLat);
   });
 
@@ -687,6 +687,7 @@ async function openPick(ll, ext){
   pin.setLngLat([ll.lng, ll.lat]).addTo(map);
   $('pickName').textContent = S.pick.name; $('pickSub').textContent = S.pick.sub; $('pick').hidden = false;
   $('pickHere').hidden = S.gpsOk;
+  showPoiInfo(ext && ext.poi ? S.pick : null);
   if(ext && ext.stay) return;   // Ort aus den Kartendaten: Name ist schon bekannt, keine Abfrage
   if(ext){ S.follow = false; $('locate').classList.remove('on'); map.easeTo({center:[ll.lng, ll.lat], zoom:Math.max(map.getZoom(), 14)}); return; }   // von außen: keine Adressabfrage
   const mine = S.pick;
@@ -697,6 +698,97 @@ async function openPick(ll, ext){
       $('pickName').textContent = p.name; $('pickSub').textContent = p.sub;
     }
   }catch(e){}
+}
+
+/* ---------- Details zu einem Ort (Öffnungszeiten, Adresse, Ausstattung): nur auf Wunsch, über Overpass ---------- */
+const POIINFO = {cache:new Map()};
+const YESNO = {yes:'ja', no:'nein', limited:'eingeschränkt', only:'ausschließlich', designated:'ja', customers:'nur für Kunden', private:'privat', permissive:'geduldet', wlan:'WLAN', free:'kostenlos'};
+const yn = v => own(YESNO, v) || clip(v, 60).replace(/_/g, ' ');
+const FUELS = {diesel:'Diesel', octane_95:'Super 95', octane_98:'Super 98', octane_100:'Super 100', e10:'E10', e85:'E85', lpg:'Autogas', cng:'Erdgas', adblue:'AdBlue', HGV_diesel:'Lkw-Diesel', h2:'Wasserstoff'};
+const SOCKETS = {type2:'Typ 2', type2_combo:'CCS', type2_cable:'Typ 2 (Kabel)', chademo:'CHAdeMO', schuko:'Schuko', tesla_supercharger:'Tesla', type1:'Typ 1', type1_combo:'CCS Typ 1', cee_blue:'CEE blau', cee_red_16a:'CEE rot 16 A'};
+function hoursDe(v){
+  v = clip(v, 220); if(v === '24/7') return 'durchgehend geöffnet';
+  const d = {Mo:'Mo', Tu:'Di', We:'Mi', Th:'Do', Fr:'Fr', Sa:'Sa', Su:'So', PH:'Feiertag', SH:'Schulferien', off:'geschlossen', closed:'geschlossen'};
+  return v.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH|off|closed)\b/g, m => d[m]).replace(/;\s*/g, '\n');
+}
+// Aus den Angaben eines OSM-Objekts werden nur bekannte Felder übernommen, gekürzt und als reiner Text
+function poiFacts(t){
+  const out = [], add = (k, v) => { v = clip(v, 220).trim(); if(v && out.length < 14) out.push([k, v]); };
+  const street = [clip(t['addr:street'], 80), clip(t['addr:housenumber'], 12)].filter(Boolean).join(' ');
+  const city = [clip(t['addr:postcode'], 12), clip(t['addr:city'], 60)].filter(Boolean).join(' ');
+  add('Adresse', [street, city].filter(Boolean).join(', '));
+  if(t.opening_hours) add('Geöffnet', hoursDe(t.opening_hours));
+  add('Telefon', t.phone || t['contact:phone']);
+  const web = clip(t.website || t['contact:website'], 200).match(/^https?:\/\/([a-z0-9.-]{3,80})/i);
+  if(web) add('Website', web[1].replace(/^www\./, ''));
+  if(t.cuisine) add('Küche', clip(t.cuisine, 120).replace(/_/g, ' ').replace(/;/g, ', '));
+  const diet = ['vegetarian', 'vegan', 'gluten_free', 'halal'].filter(k => /^(yes|only)$/.test(t['diet:' + k])).map(k => ({vegetarian:'vegetarisch', vegan:'vegan', gluten_free:'glutenfrei', halal:'halal'}[k]));
+  if(diet.length) add('Angebot', diet.join(', '));
+  const serve = [['takeaway', 'zum Mitnehmen'], ['delivery', 'Lieferung'], ['outdoor_seating', 'Außenplätze'], ['drive_through', 'Drive-in']].filter(x => /^(yes|only)$/.test(t[x[0]])).map(x => x[1]);
+  if(serve.length) add('Service', serve.join(', '));
+  const fuels = Object.keys(FUELS).filter(k => t['fuel:' + k] === 'yes').map(k => FUELS[k]);
+  if(fuels.length) add('Kraftstoffe', fuels.join(', '));
+  const socks = Object.keys(SOCKETS).filter(k => t['socket:' + k] && t['socket:' + k] !== 'no').map(k => {
+    const n = parseInt(t['socket:' + k], 10), kw = clip(t['socket:' + k + ':output'], 12);
+    return SOCKETS[k] + (n > 0 && n < 200 ? ' ×' + n : '') + (/^[0-9.,]+ ?kW$/i.test(kw) ? ' (' + kw + ')' : '');
+  });
+  if(socks.length) add('Anschlüsse', socks.join(', '));
+  if(/^[0-9]{1,5}$/.test(t.capacity)) add('Plätze', t.capacity);
+  if(t.fee) add('Gebühr', yn(t.fee) + (t.charge ? ' · ' + clip(t.charge, 60) : ''));
+  if(t.maxstay) add('Höchstdauer', t.maxstay);
+  if(t.maxheight) add('Max. Höhe', t.maxheight);
+  if(t.access && t.access !== 'yes') add('Zugang', yn(t.access));
+  if(t.wheelchair) add('Rollstuhl', yn(t.wheelchair));
+  if(t.internet_access && t.internet_access !== 'no') add('Internet', yn(t.internet_access));
+  const pay = [['cash', 'bar'], ['debit_cards', 'Girokarte'], ['credit_cards', 'Kreditkarte'], ['contactless', 'kontaktlos']].filter(x => t['payment:' + x[0]] === 'yes').map(x => x[1]);
+  if(pay.length) add('Zahlung', pay.join(', '));
+  if(/^[1-5]S?$/.test(t.stars)) add('Sterne', t.stars);
+  const op = clip(t.operator || t.brand, 80); if(op && op !== clip(t.name, 80)) add('Betreiber', op);
+  if(/^-?[0-9]{1,4}(\.[0-9]+)?$/.test(t.ele)) add('Höhe', Math.round(+t.ele) + ' m');
+  add('Hinweis', t['description:de'] || t.description);
+  return out;
+}
+function showPoiInfo(place){
+  const box = $('pickInfo'); box.textContent = ''; box.hidden = !place;
+  if(!place) return;
+  const note = (text, btn, fn) => { box.textContent = ''; const p = document.createElement('p'); p.textContent = text; box.append(p);
+    if(btn){ const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = btn; b.onclick = fn; box.append(b); } };
+  if(!OPT.poiInfo){
+    note('', 'Details laden', () => note('Öffnungszeiten, Adresse und Ausstattung kommen von einem weiteren Dienst (Overpass). Dabei wird die Position des angetippten Ortes dorthin gesendet.',
+      'Einschalten und laden', () => { OPT.poiInfo = true; store.set('opt', OPT); syncSettings(); showPoiInfo(place); }));
+    return;
+  }
+  const key = place.lat.toFixed(5) + ',' + place.lon.toFixed(5) + '|' + place.name;
+  const draw = facts => {
+    if(S.pick !== place) return;
+    if(!facts.length) return note('Keine weiteren Angaben in OpenStreetMap hinterlegt.');
+    box.textContent = ''; const dl = document.createElement('dl');
+    for(const [k, v] of facts){ const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
+    box.append(dl);
+  };
+  if(POIINFO.cache.has(key)) return draw(POIINFO.cache.get(key));
+  note('Details werden geladen …');
+  (async () => {
+    try{
+      const a = `(around:35,${place.lat.toFixed(5)},${place.lon.toFixed(5)})`;
+      const q = `[out:json][timeout:10];nwr${a}[~"^(amenity|shop|tourism|leisure|office|craft|healthcare|highway|railway|historic|man_made)$"~"."];out tags center 25;`;
+      const res = await api(CFG.overpass, {method:'POST', timeout:14000, max:1e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
+      if(!res.ok) throw new Error('status');
+      const els = (Array.isArray(res.json.elements) ? res.json.elements.slice(0, 25) : []).filter(e => e && e.tags && typeof e.tags === 'object');
+      const want = place.name.toLowerCase(); let best = null, bestD = 1e9;
+      for(const e of els){
+        const lat = parseFloat(e.lat != null ? e.lat : e.center && e.center.lat), lon = parseFloat(e.lon != null ? e.lon : e.center && e.center.lon);
+        if(!okLat(lat) || !okLon(lon)) continue;
+        const same = clip(e.tags.name, 120).toLowerCase() === want;
+        const d = Math.hypot((lat - place.lat)*111320, (lon - place.lon)*111320*Math.cos(place.lat*Math.PI/180)) - (same ? 1000 : 0);
+        if(d < bestD){ bestD = d; best = e; }
+      }
+      // Ohne passenden Namen nur übernehmen, wenn das Objekt praktisch an derselben Stelle liegt
+      const facts = best && (bestD < 0 || bestD < 12) ? poiFacts(best.tags) : [];
+      if(POIINFO.cache.size > 60) POIINFO.cache.clear();
+      POIINFO.cache.set(key, facts); draw(facts);
+    }catch(e){ if(S.pick === place) note('Details konnten nicht geladen werden.', 'Erneut versuchen', () => showPoiInfo(place)); }
+  })();
 }
 $('pickX').onclick = () => { $('pick').hidden = true; pin.remove(); };
 $('pickGo').onclick = () => { $('pick').hidden = true; chooseDest(S.pick); };

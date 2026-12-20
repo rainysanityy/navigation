@@ -118,7 +118,7 @@ body.driving .dock,.dock.withspeed{left:auto;right:16px;transform:none;width:min
 
 /* Einstellungen */
 .mt{margin-top:12px}
-.btn.sm{height:46px;font-size:15px;padding:0 14px;font-weight:500}
+.btn.sm{height:40px;padding:0 14px;font-size:14px;border-radius:12px}
 #settings{right:0;top:0;bottom:0;width:min(460px,100%);border-radius:20px 0 0 20px;display:flex;flex-direction:column;z-index:7}
 #settings header{display:flex;align-items:center;justify-content:space-between;padding:14px 12px 10px 20px;border-bottom:1px solid var(--line)}
 #settings header h2{font:700 26px var(--display)}
@@ -544,3 +544,13 @@ body:not(.driving) #limit{left:calc(16px + var(--sal))}
 #offline{top:calc(88px + var(--sat))}
 body::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(var(--sat) + 10px);z-index:1;pointer-events:none;
   background:linear-gradient(to bottom,var(--bg),transparent);opacity:.85}
+
+/* ================= Details zu einem Ort ================= */
+#pickInfo{margin-top:10px;max-height:34vh;overflow-y:auto;overscroll-behavior:contain}
+#pickInfo p{margin:0 0 8px;color:var(--muted);font-size:14px;line-height:1.35}
+#pickInfo p:empty{display:none}
+#pickInfo dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px;line-height:1.35}
+#pickInfo dt{color:var(--muted);font-weight:600}
+#pickInfo dd{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.btn.sm{height:40px;padding:0 14px;font-size:14px;border-radius:12px}
+body.nav #pickInfo{max-height:22vh}
