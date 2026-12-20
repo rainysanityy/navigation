@@ -517,3 +517,24 @@ body.music #tools #musicPlay{background:var(--panel);color:var(--accent)}
 @media (max-height:480px){
   #tools button,body.nav #tools button{width:44px;height:44px} #tools #zin,#tools #zout,#tools #gps{width:44px;height:44px}
 }
+
+/* ================= Kameraaussparung: Karte bis an den Rand, Bedienelemente daneben bzw. darunter ================= */
+:root{--sat:env(safe-area-inset-top,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--sab:env(safe-area-inset-bottom,0px)}
+#search,#banner{top:calc(16px + var(--sat));left:calc(16px + var(--sal))}
+#search{width:min(440px,calc(100% - 94px - var(--sal) - var(--sar)))}
+#banner{width:min(430px,calc(100% - 82px - var(--sal) - var(--sar)))}
+#tools{top:calc(16px + var(--sat));right:calc(16px + var(--sar))}
+#offline{top:calc(96px + var(--sat))}
+#settings header,#places header{padding-top:calc(20px + var(--sat))}
+#settings,#places{padding-right:var(--sar)}
+#speed{left:calc(16px + var(--sal))}
+body.nav #speed{left:calc(14px + var(--sal))}
+#limit{left:calc(24px + var(--sal))}
+body:not(.driving) #limit{left:calc(16px + var(--sal))}
+#bar,body.driving #bar{right:calc(14px + var(--sar))}
+#carbar{padding-left:calc(14px + var(--sal));padding-right:calc(14px + var(--sar))}
+#welcome{max-height:calc(100% - 32px - var(--sat))}
+@media (max-width:560px){
+  .dock,body.driving .dock,.dock.withspeed{left:calc(16px + var(--sal));right:calc(16px + var(--sar))}
+  #limit{left:calc(20px + var(--sal))}
+}

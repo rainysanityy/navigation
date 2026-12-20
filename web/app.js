@@ -348,6 +348,17 @@ function camera(p, hd){
   }
 }
 // Hinweis-Chip nur, wenn etwas nicht stimmt: kein Standort, Demo oder von Hand gesetzt
+// Ränder um Kameraaussparung und abgerundete Ecken: die App meldet sie, die Oberfläche rückt ihre Flächen entsprechend
+window.navInsets = function(json){
+  try{
+    const v = typeof json === 'string' ? JSON.parse(json) : json, st = document.documentElement.style;
+    for(const [k, name] of [['t', '--sat'], ['l', '--sal'], ['r', '--sar'], ['b', '--sab']]){
+      const n = +v[k]; if(isFinite(n) && n >= 0 && n < 200) st.setProperty(name, Math.round(n) + 'px');
+    }
+    if(map) map.resize();
+  }catch(e){}
+};
+if(APP && APP.insets) window.navInsets(APP.insets());
 // Verbindung und erster Start
 function syncOnline(){ $('offline').hidden = navigator.onLine !== false; }
 addEventListener('online', syncOnline); addEventListener('offline', syncOnline); syncOnline();

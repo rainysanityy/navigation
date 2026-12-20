@@ -95,6 +95,7 @@ public class MainActivity extends Activity implements LocationListener {
     private volatile String pendingUri;
     private boolean pageReady;
     private boolean resumed;
+    private volatile String safeInsets = "{\"t\":0,\"l\":0,\"r\":0,\"b\":0}";   // Ränder um die Kameraaussparung in CSS-Pixeln
     private Button lockView;          // liegt über der Oberfläche, solange die App gesperrt ist
     private boolean locked;
     private long leftAt;
@@ -117,7 +118,26 @@ public class MainActivity extends Activity implements LocationListener {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);   // keine Vorschau in der App-Übersicht
         web.setFilterTouchesWhenObscured(true);                              // keine Eingaben unter fremden Overlays
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        // Bis in den Bereich der Kameraaussparung zeichnen statt einen schwarzen Streifen zu lassen
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         FrameLayout root = new FrameLayout(this);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.view.DisplayCutout c = insets.getDisplayCutout();
+                float d = getResources().getDisplayMetrics().density;
+                safeInsets = c == null ? "{\"t\":0,\"l\":0,\"r\":0,\"b\":0}"
+                        : "{\"t\":" + Math.round(c.getSafeInsetTop() / d) + ",\"l\":" + Math.round(c.getSafeInsetLeft() / d)
+                        + ",\"r\":" + Math.round(c.getSafeInsetRight() / d) + ",\"b\":" + Math.round(c.getSafeInsetBottom() / d) + "}";
+                if (pageReady) web.evaluateJavascript("window.navInsets&&navInsets(" + JSONObject.quote(safeInsets) + ")", null);
+            }
+            return insets;
+        });
         root.setBackgroundColor(getColor(R.color.bg));
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         lockView = new Button(this);
@@ -604,6 +624,11 @@ public class MainActivity extends Activity implements LocationListener {
         }
 
         /** Steuert die gerade laufende Musik-App wie eine Taste am Kopfhörer. Liest nichts aus, braucht keine Berechtigung. */
+        @JavascriptInterface
+        public String insets() {
+            return safeInsets;
+        }
+
         /** Technischer Zustand für die Diagnose in den Einstellungen. Enthält keine Koordinaten. */
         @JavascriptInterface
         public String diag() {
