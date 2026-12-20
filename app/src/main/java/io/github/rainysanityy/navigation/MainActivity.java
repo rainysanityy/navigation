@@ -89,7 +89,9 @@ public class MainActivity extends Activity implements LocationListener {
     private LocationManager locations;
     private volatile Location fix;
     private volatile long fixAt;     // SystemClock.elapsedRealtime() des letzten Fixes
-    private long gpsAt;              // letzter Fix vom GPS-Empfänger selbst
+    private long gpsAt;
+    private volatile int fixCount;
+    private volatile String fixProvider = "";              // letzter Fix vom GPS-Empfänger selbst
     private volatile String pendingUri;
     private boolean pageReady;
     private boolean resumed;
@@ -391,6 +393,8 @@ public class MainActivity extends Activity implements LocationListener {
         if (gps || now - gpsAt > 10000) {
             fix = l;
             fixAt = now;
+            fixCount++;
+            fixProvider = gps ? "GPS" : "Netz";
         }
     }
 
@@ -437,12 +441,27 @@ public class MainActivity extends Activity implements LocationListener {
      * Die Oberfläche ruft das nur ab, wenn die Option eingeschaltet ist.
      */
     private WebResourceResponse autobahnResponse(Matcher m) {
+        final String address = "https://verkehr.autobahn.de/o/autobahn/" + m.group(1) + "/services/" + m.group(2);
+        InputStream lazy = new InputStream() {
+            private InputStream data;
+
+            private InputStream data() {
+                if (data == null) data = new ByteArrayInputStream(fetchAutobahn(address));
+                return data;
+            }
+
+            @Override public int read() { try { return data().read(); } catch (java.io.IOException e) { return -1; } }
+            @Override public int read(byte[] b, int off, int len) { try { return data().read(b, off, len); } catch (java.io.IOException e) { return -1; } }
+        };
+        return new WebResourceResponse("application/json", "utf-8", 200, "OK", headers(), lazy);
+    }
+
+    private static byte[] fetchAutobahn(String address) {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL("https://verkehr.autobahn.de/o/autobahn/" + m.group(1)
-                    + "/services/" + m.group(2)).openConnection();
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(8000);
+            c = (HttpURLConnection) new URL(address).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", "Navigation");
             c.setRequestProperty("Accept", "application/json");
@@ -453,11 +472,9 @@ public class MainActivity extends Activity implements LocationListener {
                 int n;
                 while ((n = in.read(buf)) > 0 && out.size() < 4_000_000) out.write(buf, 0, n);
             }
-            return new WebResourceResponse("application/json", "utf-8", 200, "OK", headers(),
-                    new ByteArrayInputStream(out.toByteArray()));
+            return out.toByteArray();
         } catch (Exception e) {
-            return new WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers(),
-                    new ByteArrayInputStream(new byte[0]));
+            return "{\"error\":true}".getBytes(StandardCharsets.UTF_8);
         } finally {
             if (c != null) c.disconnect();
         }
@@ -587,6 +604,32 @@ public class MainActivity extends Activity implements LocationListener {
         }
 
         /** Steuert die gerade laufende Musik-App wie eine Taste am Kopfhörer. Liest nichts aus, braucht keine Berechtigung. */
+        /** Technischer Zustand für die Diagnose in den Einstellungen. Enthält keine Koordinaten. */
+        @JavascriptInterface
+        public String diag() {
+            try {
+                JSONObject d = new JSONObject();
+                d.put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+                d.put("sdk", Build.VERSION.SDK_INT);
+                android.content.pm.PackageInfo wv = WebView.getCurrentWebViewPackage();
+                d.put("webview", wv == null ? "?" : wv.versionName);
+                d.put("fine", checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED);
+                d.put("coarse", checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED);
+                d.put("service", Build.VERSION.SDK_INT >= 28 ? locations.isLocationEnabled() : true);
+                d.put("gps", locations.isProviderEnabled(LocationManager.GPS_PROVIDER));
+                d.put("net", locations.isProviderEnabled(LocationManager.NETWORK_PROVIDER));
+                d.put("fixes", fixCount);
+                d.put("age", fix == null ? -1 : SystemClock.elapsedRealtime() - fixAt);
+                d.put("provider", fixProvider);
+                d.put("nav", navActive);
+                d.put("resumed", resumed);
+                d.put("lock", MainActivity.this.lockEnabled());
+                return d.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
         @JavascriptInterface
         public void mediaKey(String which) {
             int code = "prev".equals(which) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS

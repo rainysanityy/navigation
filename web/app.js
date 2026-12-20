@@ -393,32 +393,49 @@ function onFix(f){
   else camera(show, shd);
 }
 
-async function startGps(){
-  // 1) GPS-Brücke von server.py (gpsd im Auto), 2) Standort des Browsers
-  if(location.protocol.startsWith('http')){
+const GPS = {mode:'', polls:0, ok:0, fails:0, lastStatus:0};   // für die Diagnose
+function startBridge(){
+  GPS.mode = 'Brücke';
+  let lastT = null, busy = false;
+  setInterval(async () => {
+    if(busy) return;            // nie mehrere Abfragen gleichzeitig
+    busy = true; GPS.polls++;
     try{
       const r = await api(CFG.gpsBridge, {raw:true, local:true, timeout:4000});
-      if(r.headers.get('X-Nav-GPS')){
-        let lastT = null;
-        setInterval(async () => {
-          try{
-            const r = await api(CFG.gpsBridge, {raw:true, local:true, timeout:4000});
-            if(r.status !== 200) return;
-            const j = await r.json(), age = +j.age || 0;
-            if(age > 4000) return;                                   // zu alt, um als aktuelle Position zu gelten
-            if(j.t != null && j.t === lastT) S.fixAt = Math.max(S.fixAt, Date.now() - age);   // derselbe Fix wie eben
-            else { lastT = j.t; gotFix(j); }
-          }catch(e){}
-        }, 1000);
-        return;
-      }
-    }catch(e){}
+      GPS.lastStatus = r.status;
+      if(r.status !== 200) return;
+      const j = await r.json(), age = +j.age || 0;
+      if(!okLat(j.lat) || !okLon(j.lon)) return;
+      GPS.ok++;
+      if(age > 4000) return;                                   // zu alt, um als aktuelle Position zu gelten
+      if(j.t != null && j.t === lastT) S.fixAt = Math.max(S.fixAt, Date.now() - age);   // derselbe Fix wie eben
+      else { lastT = j.t; gotFix(j); }
+    }catch(e){ GPS.fails++; }
+    finally{ busy = false; }
+  }, 1000);
+}
+async function startGps(){
+  // In der Android-App kommt der Standort immer über die Brücke der App. Früher entschied darüber ein einziger Test
+  // beim Start; kam dessen Antwort zu spät, blieb der Standort für die ganze Sitzung aus.
+  if(APP){ startBridge(); return; }
+  // Mini-PC: server.py mit gpsd, mehrere Versuche; sonst der Standort des Browsers
+  if(location.protocol.startsWith('http')){
+    for(let i = 0; i < 3; i++){
+      try{
+        const r = await api(CFG.gpsBridge, {raw:true, local:true, timeout:4000});
+        if(r.headers.get('X-Nav-GPS')){ startBridge(); return; }
+        break;   // Server antwortet, bietet aber keine Brücke
+      }catch(e){ await new Promise(r => setTimeout(r, 1500)); }
+    }
   }
   if(!navigator.geolocation){ toast('Kein GPS verfügbar. Tippe auf die Karte, um deinen Standort zu setzen.', 6000); return; }
+  GPS.mode = 'Browser';
   let warned = false;
   navigator.geolocation.watchPosition(p => {
+    GPS.ok++;
     gotFix({lat:p.coords.latitude, lon:p.coords.longitude, speed:p.coords.speed, heading:p.coords.heading, acc:p.coords.accuracy});
   }, () => {
+    GPS.fails++;
     if(!warned){ warned = true; toast('Kein GPS-Signal. Tippe auf die Karte, um deinen Standort zu setzen.', 6000); }
   }, {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
 }
@@ -960,7 +977,7 @@ async function loadTraffic(){
   await Promise.all(R.roads.slice(0, 8).flatMap(road => TKINDS.map(async ([kind, label]) => {
     try{
       const res = await api(`${CFG.traffic}/${road}/services/${kind}`, {local:true, max:4e6});
-      if(!res.ok) return;
+      if(!res.ok || res.json.error) return;
       ok++;
       const list = Array.isArray(res.json[kind]) ? res.json[kind].slice(0, 2000) : [];
       for(const it of list){
@@ -1348,7 +1365,7 @@ function syncSettings(){
 }
 $('oFs').hidden = !!APP; $('oSecure').hidden = !APP;
 if(APP) APP.setSecure(!!OPT.secure);
-$('setBtn').onclick = () => { closeSearch(); $('places').hidden = true; syncSettings(); $('settings').hidden = false; };
+$('setBtn').onclick = () => { closeSearch(); $('places').hidden = true; renderDiag(); syncSettings(); $('settings').hidden = false; };
 $('setX').onclick = () => { $('settings').hidden = true; };
 document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   const k = b.dataset.o; OPT[k] = !OPT[k]; store.set('opt', OPT); b.setAttribute('aria-checked', OPT[k]);
@@ -1404,6 +1421,29 @@ $('uSave').onclick = async () => {
 $('uReset').onclick = async () => { if(APP && APP.resetHosts) APP.resetHosts(); store.set('servers', {}); loadCfg(); nightOk = null; syncSettings(); if(map) map.setStyle(await styleFor(S.theme)); toast('Standard-Dienste aktiv', 2000); };
 $('oLock').onclick = () => { if(APP && APP.setLock) APP.setLock(!APP.lockEnabled()); };   // die App fragt vorher nach Fingerabdruck oder PIN
 window.navLockChanged = () => syncSettings();
+// Diagnose: Zustand ohne persönliche Daten (keine Koordinaten, keine Ziele)
+const ERRORS = [];
+addEventListener('error', e => { ERRORS.push(clip(e.message, 120)); if(ERRORS.length > 5) ERRORS.shift(); });
+addEventListener('unhandledrejection', e => { ERRORS.push(clip(e.reason && e.reason.message || String(e.reason), 120)); if(ERRORS.length > 5) ERRORS.shift(); });
+function renderDiag(){
+  const sec = t => t ? Math.round((Date.now() - t)/1000) + ' s' : 'nie', rows = [];
+  let n = {};
+  try{ if(APP && APP.diag) n = JSON.parse(APP.diag()); }catch(e){}
+  if(n.version) rows.push('App ' + clip(n.version, 20) + ' · Android-Stufe ' + (n.sdk | 0) + ' · WebView ' + clip(n.webview, 30));
+  rows.push('Standortweg: ' + (GPS.mode || 'noch keiner') + ' · Abfragen ' + GPS.polls + ' · gültig ' + GPS.ok + ' · Fehler ' + GPS.fails + ' · letzter Status ' + GPS.lastStatus);
+  rows.push('Letzter Fix in der Oberfläche: vor ' + sec(S.fixAt) + (S.manual ? ' · von Hand gesetzt' : '') + (S.sim ? ' · Demo' : ''));
+  if(APP && APP.diag){
+    rows.push('Berechtigung: genau ' + (n.fine ? 'ja' : 'NEIN') + ' · ungefähr ' + (n.coarse ? 'ja' : 'NEIN'));
+    rows.push('Standortdienst: ' + (n.service ? 'an' : 'AUS') + ' · GPS ' + (n.gps ? 'an' : 'AUS') + ' · Netz ' + (n.net ? 'an' : 'aus'));
+    rows.push('Fixe in der App: ' + (n.fixes | 0) + ' · letzter vor ' + (n.age < 0 ? 'nie' : Math.round(n.age/1000) + ' s') + ' · Quelle ' + clip(n.provider, 12));
+    rows.push('Zielführung: ' + (n.nav ? 'aktiv' : 'aus') + ' · im Vordergrund: ' + (n.resumed ? 'ja' : 'nein') + ' · App-Sperre: ' + (n.lock ? 'an' : 'aus'));
+    rows.push('Blockierte Server: ' + hostList(APP.blockedHosts()).length);
+  }
+  rows.push('Karte: ' + (map ? (map.loaded() ? 'geladen' : 'lädt') : 'nicht gestartet') + ' · online: ' + (navigator.onLine === false ? 'nein' : 'ja'));
+  rows.push('Fehler: ' + (ERRORS.length ? ERRORS.join(' | ') : 'keine'));
+  $('diag').textContent = rows.join('\n');
+}
+$('diagBtn').onclick = renderDiag;
 function hostList(json){ try{ const a = JSON.parse(json); return Array.isArray(a) ? a.filter(h => typeof h === 'string').slice(0, 40) : []; }catch(e){ return []; } }
 $('blockedAllow').onclick = () => { if(APP && APP.requestHosts) APP.requestHosts(JSON.stringify(hostList(APP.blockedHosts()).slice(0, 10))); };
 // Nach einer Freigabe im Systemdialog: Karte neu laden
