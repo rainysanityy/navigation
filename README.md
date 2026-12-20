@@ -33,6 +33,11 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
 - Build: Actions auf feste Commits gepinnt, Schreibrechte nur im Release-Job, die mitgelieferte
   Kartenbibliothek wird bei jedem Build gegen das npm-Original geprüft und per Prüfsumme (SRI) geladen.
 
+## Quellenhinweis
+
+Der Hinweis „© OpenStreetMap“ erscheint kurz beim Start; die vollständigen Angaben stehen in den Einstellungen
+unter „Karte und Lizenzen“. Die Lizenz der Kartendaten verlangt diese Nennung.
+
 ## GrapheneOS
 
 - Läuft ohne Play-Dienste; der Standort kommt direkt vom System.

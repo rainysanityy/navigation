@@ -316,3 +316,24 @@ body.nav #speed span{font-size:11px}
 @media (max-height:420px){
   #manIcon{width:56px;height:56px;padding:11px} #manDist{font-size:34px} .man{padding:8px 16px 8px 8px}
 }
+
+/* ================= Bedienung ================= */
+body.nozoom #zin,body.nozoom #zout{display:none}
+#gps{cursor:pointer;color:var(--warn);font-weight:700}
+body.nav #gps:not(.sim){display:flex}
+#tools #gps{width:auto;height:auto;border-radius:99px;padding:7px 12px;box-shadow:var(--shadow);background:var(--panel)}
+#qSearch{width:auto;height:48px;border-radius:99px;padding:0 20px;font-size:17px}
+#qSearch:active{border-radius:16px}
+#endBtn{display:inline-flex;align-items:center;justify-content:center;transition:scale .22s var(--spring),border-radius .28s var(--spring),padding .2s}
+#endBtn.arm{width:auto;padding:0 18px 0 12px;border-radius:99px}
+#endBtn.arm::after{content:"Beenden?";font-weight:700;font-size:17px;margin-left:6px}
+#credit{position:absolute;left:50%;bottom:6px;translate:-50% 0;font-size:12px;font-weight:600;color:var(--text);padding:3px 10px;border-radius:99px;background:var(--panel);pointer-events:none;transition:opacity .8s;z-index:1}
+#credit.gone{opacity:0}
+#settings a{color:var(--accent);font-weight:600}
+#adv{margin-top:26px}
+#adv summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:56px;padding:0 18px;border-radius:20px;background:var(--raise);font-weight:600}
+#adv summary::-webkit-details-marker{display:none}
+#adv summary::after{content:"+";font:700 24px var(--display);color:var(--accent)}
+#adv[open] summary::after{content:"–"}
+#sheet .row.mt{gap:8px}
+#tools #gps{display:inline-flex;flex-direction:row;align-items:center;gap:6px;white-space:nowrap}

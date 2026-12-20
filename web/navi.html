@@ -17,7 +17,7 @@
     <button id="qGo" aria-label="Suchen"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
     <input id="q" type="text" placeholder="Wohin?" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Ziel suchen">
     <button id="qClear" aria-label="Eingabe löschen" hidden><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <button id="kbdBtn" aria-label="Bildschirmtastatur" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg></button>
+    <button id="qSearch" class="btn sm pri" hidden>Suchen</button>
   </div>
   <ul id="results"></ul>
 </section>
@@ -29,7 +29,7 @@
 </section>
 
 <nav id="tools" aria-label="Kartenwerkzeuge">
-  <span id="gps">GPS</span>
+  <button id="gps">Kein GPS</button>
   <button id="locate" aria-label="Auf Standort zentrieren"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6z"/></svg></button>
   <button id="zin" aria-label="Hineinzoomen"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button id="zout" aria-label="Herauszoomen"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -68,12 +68,12 @@
   <p id="tLine" hidden></p>
   <div class="row">
     <button class="btn pri" id="goBtn">Los</button>
-    <button class="btn" id="demoBtn">Demo-Fahrt</button>
     <button class="btn" id="sheetX" aria-label="Route verwerfen">✕</button>
   </div>
   <div class="row mt">
-    <button class="btn sm" id="saveHome">Als Zuhause speichern</button>
-    <button class="btn sm" id="saveWork">Als Arbeit speichern</button>
+    <button class="btn sm" id="saveHome">Als Zuhause merken</button>
+    <button class="btn sm" id="saveWork">Als Arbeit merken</button>
+    <button class="btn sm" id="demoBtn">Demo-Fahrt</button>
   </div>
 </section>
 
@@ -117,6 +117,8 @@
     <button class="sw" role="switch" id="oFs"><span>Vollbild</span><i></i></button>
     <button class="sw" role="switch" data-o="pois"><span>Orte auf der Karte anzeigen<small>Tankstellen, Parkplätze, Restaurants, Geschäfte usw. aus den Kartendaten.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="relief"><span>Geländerelief anzeigen<small>Schattierung aus Höhendaten. Lädt dafür Höhenkacheln von einem weiteren Dienst (Amazon-Server), der deine IP-Adresse und die Kartenausschnitte sieht.</small></span><i></i></button>
+    <button class="sw" role="switch" data-o="zoomBtns"><span>Zoom-Tasten anzeigen<small>Für Bildschirme ohne Zwei-Finger-Zoom.</small></span><i></i></button>
+    <button class="sw" role="switch" id="oKbd"><span>Bildschirmtastatur<small>Eigene Tastatur für Touch-Displays ohne Systemtastatur, etwa am Mini-PC.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="secure" id="oSecure" hidden><span>Bildschirminhalt schützen<small>Keine Screenshots und keine Vorschau in der App-Übersicht.</small></span><i></i></button>
 
     <h3>Route</h3>
@@ -134,7 +136,11 @@
     <button class="btn sm mt" id="wipe">Verlauf und Favoriten löschen</button>
     <p class="info">Karte, Suche und Route kommen von den Diensten unten. Deren Betreiber sehen deine IP-Adresse, die geladenen Kartenausschnitte, deine Suchbegriffe sowie Start und Ziel jeder Route. Sonst verlässt nichts das Gerät: kein Konto, keine Statistik, keine Werbung.</p>
 
-    <h3>Dienste</h3>
+    <h3>Karte und Lizenzen</h3>
+    <p class="info">Kartendaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>. Kartenkacheln von <a href="https://openfreemap.org">OpenFreeMap</a> im Schema von <a href="https://openmaptiles.org">OpenMapTiles</a>. Suche: Photon. Routing und Höhenprofil: Valhalla (FOSSGIS). Höhenkacheln fürs Relief: Mapzen/Tilezen über AWS Terrain Tiles. Kartenanzeige: MapLibre GL JS.</p>
+
+    <details id="adv">
+      <summary>Eigene Server (für Fortgeschrittene)</summary>
     <p class="info">Eigene Server eintragen, zum Beispiel selbst gehostet. Nur https-Adressen.</p>
     <label for="uDay">Kartenstil Tag</label><input id="uDay" type="url" autocomplete="off" spellcheck="false">
     <label for="uNight">Kartenstil Nacht</label><input id="uNight" type="url" autocomplete="off" spellcheck="false">
@@ -143,6 +149,7 @@
     <label for="uOver">Stopps an der Route (Overpass)</label><input id="uOver" type="url" autocomplete="off" spellcheck="false">
     <label for="uDem">Geländerelief (Höhenkacheln, Terrarium-Format)</label><input id="uDem" type="url" autocomplete="off" spellcheck="false">
     <div class="row mt"><button class="btn sm pri" id="uSave">Speichern</button><button class="btn sm" id="uReset">Standard wiederherstellen</button></div>
+    </details>
 
     <div id="ttsBox" hidden>
       <h3>Sprachausgabe</h3>
@@ -151,6 +158,8 @@
     </div>
   </div>
 </section>
+
+<div id="credit">© OpenStreetMap</div>
 
 <div id="osk" class="panel" hidden></div>
 <div id="toast" class="panel" hidden role="status"></div>
