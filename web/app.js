@@ -12,13 +12,14 @@ const DEFAULTS = {
   styleNight: 'https://tiles.openfreemap.org/styles/dark',
   routing:    'https://valhalla1.openstreetmap.de',             // Valhalla (FOSSGIS), deutsche Ansagen
   photon:     'https://photon.komoot.io',                       // Photon-Suche
-  overpass:   'https://overpass-api.de/api/interpreter'         // Stopps an der Route (nur wenn eingeschaltet)
+  overpass:   'https://overpass-api.de/api/interpreter',        // Stopps an der Route (nur wenn eingeschaltet)
+  dem:        'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'   // Höhenkacheln fürs Relief (nur wenn eingeschaltet)
 };
 const CFG = {gpsBridge:'gps', traffic:'autobahn', simFactor:3};   // traffic: Weiterleitung der App bzw. von server.py
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({dynamic:true, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const OPT = Object.assign({dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -155,6 +156,22 @@ function addRouteLayers(){
   map.addLayer({id:'route-case', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[1], 'line-width':['interpolate',['linear'],['zoom'],6,5,18,24]}}, first);
   map.addLayer({id:'route-line', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[0], 'line-width':['interpolate',['linear'],['zoom'],6,3,18,16]}}, first);
 }
+// Geländerelief: Schattierung aus Höhenkacheln, unter Straßen und Beschriftung (nur wenn eingeschaltet)
+function addRelief(){
+  if(!map) return;
+  let st; try{ st = map.getStyle(); }catch(e){ return; }
+  if(!st) return;
+  if(map.getLayer('nav-relief')) map.removeLayer('nav-relief');
+  if(map.getSource('nav-dem')) map.removeSource('nav-dem');
+  if(!OPT.relief || !/\{z\}.*\{x\}.*\{y\}/.test(CFG.dem)) return;
+  map.addSource('nav-dem', {type:'raster-dem', tiles:[CFG.dem], tileSize:256, maxzoom:15, encoding:'terrarium',
+    attribution:'Höhendaten: Mapzen/Tilezen, AWS Terrain Tiles'});
+  const dark = S.theme === 'dark';
+  const before = (st.layers.find(l => /^(transportation|building|aeroway)/.test(l['source-layer'] || '')) || st.layers.find(l => l.type === 'symbol') || {}).id;
+  map.addLayer({id:'nav-relief', type:'hillshade', source:'nav-dem',
+    paint:{'hillshade-exaggeration':dark ? 0.45 : 0.3, 'hillshade-shadow-color':dark ? '#000000' : '#3a4a3f',
+      'hillshade-highlight-color':dark ? '#5a6a82' : '#ffffff', 'hillshade-accent-color':dark ? '#000000' : '#56624b'}}, before);
+}
 function setRouteLine(coords){ const s = map && map.getSource('route'); if(s) s.setData(routeGeo(coords)); }
 
 async function initMap(){
@@ -162,7 +179,7 @@ async function initMap(){
   const last = store.get('view', {c:[10.45,51.16], z:5.3});
   map = new maplibregl.Map({container:'map', style: await styleFor(S.theme), center:last.c, zoom:last.z, attributionControl:false, maxPitch:65});
   map.addControl(new maplibregl.AttributionControl({compact:true}), 'bottom-right');
-  map.on('style.load', () => { addRouteLayers(); addPoiLayers(); });
+  map.on('style.load', () => { addRelief(); addRouteLayers(); addPoiLayers(); });
   map.on('dragstart', () => { S.follow = false; $('locate').classList.remove('on'); });
   map.on('moveend', () => { if(!S.nav) store.set('view', {c: map.getCenter().toArray(), z: map.getZoom()}); });
   map.on('click', e => {
@@ -816,7 +833,7 @@ function syncSettings(){
   document.querySelectorAll('.seg button[data-mode]').forEach(b => b.setAttribute('aria-checked', b.dataset.mode === S.mode));
   $('oDynamic').hidden = !PAL;
   $('oFs').setAttribute('aria-checked', !!document.fullscreenElement);
-  $('uOver').value = CFG.overpass; $('uDay').value = CFG.styleDay; $('uNight').value = CFG.styleNight; $('uRoute').value = CFG.routing; $('uPhoton').value = CFG.photon;
+  $('uOver').value = CFG.overpass; $('uDem').value = CFG.dem; $('uDay').value = CFG.styleDay; $('uNight').value = CFG.styleNight; $('uRoute').value = CFG.routing; $('uPhoton').value = CFG.photon;
   if(APP){
     const st = APP.ttsStatus();
     $('ttsBox').hidden = false;
@@ -834,6 +851,7 @@ document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   if(k === 'secure' && APP) APP.setSecure(OPT[k]);
   if(k === 'traffic') loadTraffic();
   if(k === 'pois' && map) applyPois();
+  if(k === 'relief') addRelief();
   if(k === 'stops'){ if(OPT.stops && S.nav) loadStops(S.along); else clearStops(); }
   if(k === 'dynamic'){
     applyColors();
@@ -855,7 +873,7 @@ $('oFs').onclick = () => {
 };
 $('wipe').onclick = () => { store.set('recent', []); store.set('fav', {}); toast('Verlauf und Favoriten gelöscht', 2000); };
 $('uSave').onclick = async () => {
-  const v = {styleDay:$('uDay').value.trim(), styleNight:$('uNight').value.trim(), routing:$('uRoute').value.trim(), photon:$('uPhoton').value.trim(), overpass:$('uOver').value.trim()};
+  const v = {styleDay:$('uDay').value.trim(), styleNight:$('uNight').value.trim(), routing:$('uRoute').value.trim(), photon:$('uPhoton').value.trim(), overpass:$('uOver').value.trim(), dem:$('uDem').value.trim()};
   for(const k in v) if(!okUrl(v[k])){ toast('Bitte nur vollständige https-Adressen eintragen.'); return; }
   store.set('servers', v); loadCfg(); nightOk = null; syncSettings();
   if(map) map.setStyle(await styleFor(S.theme));

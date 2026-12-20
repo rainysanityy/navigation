@@ -112,6 +112,7 @@
     <button class="sw" role="switch" data-o="dynamic" id="oDynamic" hidden><span>Dynamische Farben<small>Übernimmt die Farbpalette des Systems (Material You).</small></span><i></i></button>
     <button class="sw" role="switch" id="oFs"><span>Vollbild</span><i></i></button>
     <button class="sw" role="switch" data-o="pois"><span>Orte auf der Karte anzeigen<small>Tankstellen, Parkplätze, Restaurants, Geschäfte usw. aus den Kartendaten.</small></span><i></i></button>
+    <button class="sw" role="switch" data-o="relief"><span>Geländerelief anzeigen<small>Schattierung aus Höhendaten. Lädt dafür Höhenkacheln von einem weiteren Dienst (Amazon-Server), der deine IP-Adresse und die Kartenausschnitte sieht.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="secure" id="oSecure" hidden><span>Bildschirminhalt schützen<small>Keine Screenshots und keine Vorschau in der App-Übersicht.</small></span><i></i></button>
 
     <h3>Route</h3>
@@ -136,6 +137,7 @@
     <label for="uRoute">Routing (Valhalla)</label><input id="uRoute" type="url" autocomplete="off" spellcheck="false">
     <label for="uPhoton">Suche (Photon)</label><input id="uPhoton" type="url" autocomplete="off" spellcheck="false">
     <label for="uOver">Stopps an der Route (Overpass)</label><input id="uOver" type="url" autocomplete="off" spellcheck="false">
+    <label for="uDem">Geländerelief (Höhenkacheln, Terrarium-Format)</label><input id="uDem" type="url" autocomplete="off" spellcheck="false">
     <div class="row mt"><button class="btn sm pri" id="uSave">Speichern</button><button class="btn sm" id="uReset">Standard wiederherstellen</button></div>
 
     <div id="ttsBox" hidden>
