@@ -78,7 +78,12 @@
   <header><h2>Einstellungen</h2><button id="setX" aria-label="Einstellungen schließen">✕</button></header>
   <div class="scroll">
     <h3>Anzeige</h3>
-    <button class="sw" role="switch" id="oDark"><span>Nachtansicht</span><i></i></button>
+    <div class="seg" role="radiogroup" aria-label="Erscheinungsbild">
+      <button role="radio" data-mode="auto">System</button>
+      <button role="radio" data-mode="light">Hell</button>
+      <button role="radio" data-mode="dark">Dunkel</button>
+    </div>
+    <button class="sw" role="switch" data-o="dynamic" id="oDynamic" hidden><span>Dynamische Farben<small>Übernimmt die Farbpalette des Systems (Material You).</small></span><i></i></button>
     <button class="sw" role="switch" id="oFs"><span>Vollbild</span><i></i></button>
     <button class="sw" role="switch" data-o="secure" id="oSecure" hidden><span>Bildschirminhalt schützen<small>Keine Screenshots und keine Vorschau in der App-Übersicht.</small></span><i></i></button>
 

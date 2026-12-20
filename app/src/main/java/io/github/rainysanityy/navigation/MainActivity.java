@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -64,7 +65,7 @@ public class MainActivity extends Activity implements LocationListener {
 
         WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0E1420);
+        web.setBackgroundColor(getColor(R.color.bg));
         web.setFilterTouchesWhenObscured(true);                              // keine Eingaben unter fremden Overlays
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         setContentView(web);
@@ -132,6 +133,46 @@ public class MainActivity extends Activity implements LocationListener {
         if (!"geo".equals(scheme) && !"google.navigation".equals(scheme)) return null;
         String text = data.toString();
         return text.length() > 2000 ? null : text;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        // System hat zwischen Hell und Dunkel gewechselt: Oberfläche zieht nach
+        if (pageReady) web.evaluateJavascript("window.navSystemTheme&&navSystemTheme()", null);
+    }
+
+    private boolean systemDark() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private String tone(int id) {
+        return String.format("#%06x", getColor(id) & 0xFFFFFF);
+    }
+
+    /** Tonpalette des Systems (Material You, ab Android 12); davor leer. */
+    private String systemPalette() {
+        if (Build.VERSION.SDK_INT < 31) return "";
+        try {
+            JSONObject p = new JSONObject();
+            p.put("a1_0", tone(android.R.color.system_accent1_0));
+            p.put("a1_100", tone(android.R.color.system_accent1_100));
+            p.put("a1_200", tone(android.R.color.system_accent1_200));
+            p.put("a1_600", tone(android.R.color.system_accent1_600));
+            p.put("a1_700", tone(android.R.color.system_accent1_700));
+            p.put("a1_800", tone(android.R.color.system_accent1_800));
+            p.put("n1_10", tone(android.R.color.system_neutral1_10));
+            p.put("n1_50", tone(android.R.color.system_neutral1_50));
+            p.put("n1_100", tone(android.R.color.system_neutral1_100));
+            p.put("n1_800", tone(android.R.color.system_neutral1_800));
+            p.put("n1_900", tone(android.R.color.system_neutral1_900));
+            p.put("n2_200", tone(android.R.color.system_neutral2_200));
+            p.put("n2_400", tone(android.R.color.system_neutral2_400));
+            p.put("n2_700", tone(android.R.color.system_neutral2_700));
+            return p.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     @Override
@@ -341,6 +382,16 @@ public class MainActivity extends Activity implements LocationListener {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             });
+        }
+
+        @JavascriptInterface
+        public boolean isDark() {
+            return systemDark();
+        }
+
+        @JavascriptInterface
+        public String colors() {
+            return systemPalette();
         }
 
         @JavascriptInterface

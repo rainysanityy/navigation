@@ -17,7 +17,7 @@ const CFG = {gpsBridge:'gps', simFactor:3};
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const OPT = Object.assign({dynamic:true, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -98,10 +98,37 @@ function manSvg(m){
 const S = {
   pos:null, heading:0, speed:0, dest:null, route:null, nav:false, follow:true, sim:null,
   voice: store.get('voice', true), kbd: store.get('kbd', false),
-  theme: store.get('theme', null), snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
+  mode: store.get('mode', 'auto'), theme:'dark', snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
 };
-if(!S.theme){ const h = new Date().getHours(); S.theme = (h >= 7 && h < 18) ? 'light' : 'dark'; }
+
+/* ---------- Erscheinungsbild: folgt dem System, Farben auf Wunsch aus der Material-You-Palette ---------- */
+let PAL = null;   // Tonpalette des Systems (Android 12+), von der App geliefert
+try{ const c = APP && APP.colors(); if(c) PAL = JSON.parse(c); }catch(e){}
+const darkQuery = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+const systemDark = () => APP ? APP.isDark() : !!(darkQuery && darkQuery.matches);
+const dynamic = () => !!(PAL && OPT.dynamic);
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const TOKENS = ['bg', 'panel', 'raise', 'line', 'text', 'muted', 'accent', 'accent-deep', 'on-accent', 'on-deep'];
+function applyColors(){
+  const st = document.documentElement.style, p = PAL;
+  TOKENS.forEach(k => st.removeProperty('--' + k));
+  if(!dynamic()) return;
+  // Material-3-Rollen aus den Tonstufen: Primary, On-Primary, Container, Surface, On-Surface, Outline
+  const t = S.theme === 'dark'
+    ? {bg:p.n1_900, panel:rgba(p.n1_800, .94), raise:rgba(p.n1_100, .08), line:rgba(p.n2_400, .3), text:p.n1_100, muted:p.n2_200,
+       accent:p.a1_200, 'accent-deep':p.a1_700, 'on-accent':p.a1_800, 'on-deep':p.a1_100}
+    : {bg:p.n1_50, panel:rgba(p.n1_10, .95), raise:rgba(p.n1_900, .06), line:rgba(p.n2_400, .35), text:p.n1_900, muted:p.n2_700,
+       accent:p.a1_600, 'accent-deep':p.a1_700, 'on-accent':p.a1_0, 'on-deep':p.a1_0};
+  for(const k in t) st.setProperty('--' + k, t[k]);
+}
+function routeColors(){
+  if(!dynamic()) return ['#4a94ff', '#0c3a94'];
+  return S.theme === 'dark' ? [PAL.a1_200, PAL.a1_700] : [PAL.a1_600, PAL.a1_800];
+}
+function resolveTheme(){ return S.mode === 'auto' ? (systemDark() ? 'dark' : 'light') : S.mode; }
+S.theme = resolveTheme();
 document.documentElement.dataset.theme = S.theme;
+applyColors();
 
 let map, puck, pin, toastT, nightOk = null;
 function toast(msg, ms = 3500){ const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
@@ -124,8 +151,8 @@ function addRouteLayers(){
   map.addSource('route', {type:'geojson', data: routeGeo(S.route && S.route.coords)});
   const first = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
   const lay = {'line-cap':'round', 'line-join':'round'};
-  map.addLayer({id:'route-case', type:'line', source:'route', layout:lay, paint:{'line-color':'#0c3a94', 'line-width':['interpolate',['linear'],['zoom'],6,5,18,24]}}, first);
-  map.addLayer({id:'route-line', type:'line', source:'route', layout:lay, paint:{'line-color':'#4a94ff', 'line-width':['interpolate',['linear'],['zoom'],6,3,18,16]}}, first);
+  map.addLayer({id:'route-case', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[1], 'line-width':['interpolate',['linear'],['zoom'],6,5,18,24]}}, first);
+  map.addLayer({id:'route-line', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[0], 'line-width':['interpolate',['linear'],['zoom'],6,3,18,16]}}, first);
 }
 function setRouteLine(coords){ const s = map && map.getSource('route'); if(s) s.setData(routeGeo(coords)); }
 
@@ -140,7 +167,7 @@ async function initMap(){
   map.on('click', e => { if(!S.nav) openPick(e.lngLat); });
 
   const pe = document.createElement('div'); pe.className = 'puck';
-  pe.innerHTML = '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#fff"/><circle cx="23" cy="23" r="17" fill="#2f7df6"/><path d="M23 11l8 20-8-5-8 5z" fill="#fff"/></svg>';
+  pe.innerHTML = '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#fff"/><circle class="pk" cx="23" cy="23" r="17"/><path class="pa" d="M23 11l8 20-8-5-8 5z"/></svg>';
   puck = new maplibregl.Marker({element:pe, rotationAlignment:'map', pitchAlignment:'map'});
   const de = document.createElement('div'); de.className = 'pin';
   de.innerHTML = '<svg viewBox="0 0 48 48"><path d="M24 45s14-13 14-25a14 14 0 1 0-28 0c0 12 14 25 14 25z" fill="currentColor" stroke="#fff" stroke-width="2.5"/><circle cx="24" cy="20" r="5" fill="#fff"/></svg>';
@@ -469,7 +496,8 @@ $('saveWork').onclick = () => saveFav('work');
 /* ---------- Einstellungen ---------- */
 function syncSettings(){
   document.querySelectorAll('.sw[data-o]').forEach(b => b.setAttribute('aria-checked', !!OPT[b.dataset.o]));
-  $('oDark').setAttribute('aria-checked', S.theme === 'dark');
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-checked', b.dataset.mode === S.mode));
+  $('oDynamic').hidden = !PAL;
   $('oFs').setAttribute('aria-checked', !!document.fullscreenElement);
   $('uDay').value = CFG.styleDay; $('uNight').value = CFG.styleNight; $('uRoute').value = CFG.routing; $('uPhoton').value = CFG.photon;
   if(APP){
@@ -487,14 +515,21 @@ $('setX').onclick = () => { $('settings').hidden = true; };
 document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   const k = b.dataset.o; OPT[k] = !OPT[k]; store.set('opt', OPT); b.setAttribute('aria-checked', OPT[k]);
   if(k === 'secure' && APP) APP.setSecure(OPT[k]);
+  if(k === 'dynamic'){
+    applyColors();
+    if(map && map.getLayer('route-line')){ const c = routeColors(); map.setPaintProperty('route-line', 'line-color', c[0]); map.setPaintProperty('route-case', 'line-color', c[1]); }
+  }
   if(k === 'recents' && !OPT[k]) store.set('recent', []);
   if(/^no/.test(k) && S.route && !S.nav && S.dest) chooseDest(S.dest);
 });
-$('oDark').onclick = async () => {
-  S.theme = S.theme === 'dark' ? 'light' : 'dark'; store.set('theme', S.theme);
-  document.documentElement.dataset.theme = S.theme; $('oDark').setAttribute('aria-checked', S.theme === 'dark');
-  if(map) map.setStyle(await styleFor(S.theme));
-};
+async function applyTheme(){
+  const t = resolveTheme(), changed = t !== S.theme;
+  S.theme = t; document.documentElement.dataset.theme = t; applyColors();
+  if(changed && map) map.setStyle(await styleFor(t));
+}
+window.navSystemTheme = applyTheme;   // ruft die App auf, wenn das System zwischen Hell und Dunkel wechselt
+if(darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', applyTheme);
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; store.set('mode', S.mode); applyTheme(); syncSettings(); });
 $('oFs').onclick = () => {
   try{ (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(syncSettings, () => {}); }catch(e){}
 };

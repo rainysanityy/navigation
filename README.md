@@ -29,6 +29,8 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
 - Läuft ohne Play-Dienste; der Standort kommt direkt vom System.
 - GrapheneOS bringt keine Sprachausgabe mit. Für Ansagen eine freie Sprachausgabe mit deutscher Stimme
   installieren und als Standard wählen; die App zeigt den Status in den Einstellungen.
+- Hell/Dunkel folgt dem System; ab Android 12 übernimmt die App auf Wunsch die Systemfarben (Material You),
+  auch für das App-Symbol.
 - Die App nimmt `geo:`-Links aus anderen Apps als Ziel an.
 
 ## APK
