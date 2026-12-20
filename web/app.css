@@ -7,6 +7,7 @@
 :root{
   --bg:#0e1420; --panel:rgba(17,25,39,.93); --raise:rgba(255,255,255,.07); --line:rgba(255,255,255,.1);
   --text:#eef3fb; --muted:#93a1b8; --accent:#3d8bff; --accent-deep:#1b4fb8; --on-accent:#fff; --on-deep:#fff;
+  --container:#1d3663; --on-container:#d8e5ff; --tertiary:#46378a; --on-tertiary:#e9ddff;
   --good:#35d08a; --warn:#ffb020; --danger:#ff5d62; --shadow:0 10px 30px rgba(0,0,0,.45);
   --display:"Barlow Semi Condensed","DIN Alternate","Arial Narrow",system-ui,sans-serif;
   --body:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -15,6 +16,7 @@
 :root[data-theme="light"]{
   --bg:#e8ecf2; --panel:rgba(255,255,255,.95); --raise:rgba(16,24,40,.06); --line:rgba(16,24,40,.12);
   --text:#121a28; --muted:#5a6a82; --accent:#1767e6; --accent-deep:#0f4bb0; --on-accent:#fff; --on-deep:#fff;
+  --container:#d7e4ff; --on-container:#0b2f6b; --tertiary:#e7dcff; --on-tertiary:#2e1f66;
   --good:#12995c; --warn:#b97400; --danger:#d93a40; --shadow:0 8px 24px rgba(20,30,50,.22);
   color-scheme:light;
 }
@@ -167,3 +169,106 @@ body.driving .dock,.dock.withspeed{left:auto;right:16px;transform:none;width:min
 .plist b{display:block;font-weight:600;font-size:18px;overflow-wrap:anywhere}
 .plist small{display:block;color:var(--muted);font-size:15px}
 .dock{max-height:calc(100% - 32px);overflow-y:auto}
+
+/* ================= Expressive: kräftige Formen, große Schrift, tonale Flächen, federnde Bewegung ================= */
+:root{--spring:cubic-bezier(.34,1.56,.64,1); --cookie:polygon(100.0% 50.0%,99.0% 53.4%,96.4% 56.5%,93.1% 59.2%,90.2% 61.5%,88.5% 64.0%,88.2% 67.0%,88.9% 70.7%,89.8% 74.8%,89.8% 78.9%,88.3% 82.1%,85.3% 84.1%,81.4% 84.8%,77.2% 84.8%,73.4% 84.7%,70.5% 85.5%,68.3% 87.6%,66.5% 90.9%,64.5% 94.6%,61.9% 97.7%,58.7% 99.2%,55.1% 98.9%,51.6% 96.9%,48.5% 94.1%,45.6% 91.6%,42.9% 90.4%,39.9% 90.6%,36.4% 92.0%,32.4% 93.5%,28.5% 94.2%,25.0% 93.3%,22.5% 90.7%,21.1% 87.0%,20.5% 82.8%,19.9% 79.1%,18.6% 76.4%,16.1% 74.6%,12.6% 73.4%,8.6% 72.0%,5.1% 70.0%,3.0% 67.1%,2.8% 63.5%,4.1% 59.7%,6.3% 56.1%,8.2% 52.9%,9.0% 50.0%,8.2% 47.1%,6.3% 43.9%,4.1% 40.3%,2.8% 36.5%,3.0% 32.9%,5.1% 30.0%,8.6% 28.0%,12.6% 26.6%,16.1% 25.4%,18.6% 23.6%,19.9% 20.9%,20.5% 17.2%,21.1% 13.0%,22.5% 9.3%,25.0% 6.7%,28.5% 5.8%,32.4% 6.5%,36.4% 8.0%,39.9% 9.4%,42.9% 9.6%,45.6% 8.4%,48.5% 5.9%,51.6% 3.1%,55.1% 1.1%,58.7% 0.8%,61.9% 2.3%,64.5% 5.4%,66.5% 9.1%,68.3% 12.4%,70.5% 14.5%,73.4% 15.3%,77.2% 15.2%,81.4% 15.2%,85.3% 15.9%,88.3% 17.9%,89.8% 21.1%,89.8% 25.2%,88.9% 29.3%,88.2% 33.0%,88.5% 36.0%,90.2% 38.5%,93.1% 40.8%,96.4% 43.5%,99.0% 46.6%)}
+@keyframes pop{from{opacity:0;scale:.94;translate:0 12px}to{opacity:1;scale:1;translate:0 0}}
+@keyframes slide{from{opacity:0;translate:48px 0}to{opacity:1;translate:0 0}}
+.panel{border-radius:30px;border-color:transparent;animation:pop .34s var(--spring)}
+button{transition:scale .22s var(--spring),border-radius .28s var(--spring),background-color .15s,color .15s}
+
+/* Schaltflächen: Pillen, die beim Drücken kantiger werden */
+.btn{border-radius:99px;height:60px;padding:0 26px;font-size:19px;background:var(--container);color:var(--on-container)}
+.btn:active{transform:none;scale:.95;border-radius:18px}
+.btn.pri{height:66px;font-size:22px;font-weight:700;background:var(--accent);color:var(--on-accent)}
+.btn.stop{background:var(--danger);color:#fff}
+.btn.sm,.btn.sm.pri{height:48px;font-size:16px;padding:0 18px;font-weight:600}
+#bar .btn{height:56px;padding:0 20px;font-size:17px}
+#tools button{width:58px;height:58px;border-radius:50%;border-color:transparent}
+#tools button:active{transform:none;scale:.9;border-radius:18px}
+#tools button[aria-pressed="true"]{background:var(--container);color:var(--on-container)}
+#tools button.on{background:var(--accent);color:var(--on-accent);border-radius:20px}
+#gps{border-color:transparent;padding:6px 11px;font-size:13px}
+
+/* Suche */
+#search{border-radius:36px}
+.sbar{height:70px;padding:0 10px}
+.sbar button{border-radius:50%;width:50px;height:50px}
+.sbar button:active{scale:.9;border-radius:16px}
+#q{font-size:23px}
+#results li.cap{color:var(--accent);font-size:14px;padding-top:14px}
+#results button{border-radius:20px}
+#results li.chips button{background:var(--container);color:var(--on-container);min-height:48px;padding:0 18px;font-size:17px}
+#results li.chips button:active{border-radius:14px;scale:.94}
+
+/* Auswahlgruppen: verbundene Tasten, die gewählte wird zur Pille */
+.seg{gap:4px}
+.seg button{height:54px;border-radius:10px;background:var(--container);color:var(--on-container);font-weight:600;font-size:18px}
+.seg button:first-child{border-radius:27px 10px 10px 27px}
+.seg button:last-child{border-radius:10px 27px 27px 10px}
+.seg button[aria-checked="true"]{border-radius:27px;background:var(--accent);color:var(--on-accent);font-weight:700}
+.seg button:active{scale:.95}
+
+/* Abbiegehinweis */
+#banner{border-radius:38px}
+.man{padding:18px 22px 16px 18px;gap:18px}
+#manIcon{width:92px;height:92px;padding:18px;background:color-mix(in srgb,var(--on-deep) 18%,transparent);clip-path:var(--cookie)}
+#manDist{font-size:60px;letter-spacing:-.01em}
+#manText{font-size:21px;margin-top:4px}
+#manNext{margin:0 10px 10px;border-radius:24px;padding:11px 16px;background:var(--tertiary);color:var(--on-tertiary);font-weight:600}
+#manTraffic{width:auto;margin:0 10px 8px;border-radius:24px;padding:11px 16px}
+
+/* Tempo und Fahrtleiste */
+#speed{width:104px;height:104px;border-radius:0;background:var(--container);color:var(--on-container);clip-path:var(--cookie);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+#speed b{font-size:42px}
+#speed span{color:inherit;opacity:.75;font-weight:600}
+.dock{padding:20px 22px}
+.dock h2{font:700 30px/1.1 var(--display)}
+.dock p{font-size:17px}
+.facts b{font-size:36px}
+.facts span{font-weight:600}
+#sheet .facts{gap:8px}
+#sheet .facts div{flex:1;min-width:96px;padding:12px 16px;border-radius:22px;background:var(--raise)}
+#sheet .facts div:first-child{background:var(--container);color:var(--on-container)}
+#sheet .facts div:first-child span{color:inherit;opacity:.75}
+#sheet .facts div:last-child b{color:var(--good)}
+#bar{border-radius:36px;padding:14px 16px 14px 24px}
+#bar .facts{gap:22px}
+#eleSvg .el{stroke-width:3}
+
+/* Einstellungen */
+#settings{border-radius:38px 0 0 38px;animation:slide .34s var(--spring)}
+#settings header{padding:20px 14px 12px 24px;border-bottom:0}
+#settings header h2{font-size:36px}
+#settings header button{border-radius:50%;background:var(--container);color:var(--on-container)}
+#settings .scroll{padding:0 24px 32px}
+#settings h3{color:var(--accent);font-size:14px;margin-top:26px}
+.sw{min-height:62px;font-size:18px}
+.sw i{width:58px;height:34px}
+.sw i::after{width:26px;height:26px;left:3px;top:3px;transition:transform .25s var(--spring),width .2s,background .15s}
+.sw[aria-checked="true"] i::after{transform:translateX(24px)}
+.sw:active i::after{width:32px}
+.sw[aria-checked="true"]:active i::after{transform:translateX(18px)}
+#settings input{height:52px;border-radius:16px;border-color:transparent}
+
+/* Marker, Listen, Hinweise */
+.tm{width:40px;height:40px;border-width:3px;font-size:22px;clip-path:var(--cookie);border:0}
+.plist button{border-radius:18px;padding:12px 10px;border-top:0}
+#toast{border-radius:99px;padding:14px 24px;font-weight:600}
+#osk{border-radius:30px}
+#osk button{border-radius:16px}
+#osk button:active{border-radius:10px;scale:.94}
+
+@media (max-width:560px){
+  .dock,body.driving .dock,.dock.withspeed{padding:16px}
+  #speed{bottom:118px;width:80px;height:80px} #speed b{font-size:30px}
+  .facts b{font-size:26px} #sheet .facts div{min-width:84px;padding:10px 12px}
+  .btn{padding:0 18px;font-size:17px;height:56px} .btn.pri{height:60px;font-size:20px}
+  #bar{padding:12px 14px 12px 18px} #bar .facts{gap:14px} #bar .btn{height:50px;padding:0 16px;font-size:16px}
+  #manIcon{width:68px;height:68px;padding:13px} #manDist{font-size:44px} #manText{font-size:18px}
+  .dock h2{font-size:25px} #settings header h2{font-size:30px}
+}
+@media (max-height:420px){
+  #manIcon{width:64px;height:64px;padding:12px} #manDist{font-size:42px} .man{padding:12px 18px 10px 14px}
+  #speed{width:84px;height:84px} #speed b{font-size:32px}
+}

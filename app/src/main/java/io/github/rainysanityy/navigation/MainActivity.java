@@ -168,6 +168,9 @@ public class MainActivity extends Activity implements LocationListener {
             p.put("a1_600", tone(android.R.color.system_accent1_600));
             p.put("a1_700", tone(android.R.color.system_accent1_700));
             p.put("a1_800", tone(android.R.color.system_accent1_800));
+            p.put("a3_100", tone(android.R.color.system_accent3_100));
+            p.put("a3_700", tone(android.R.color.system_accent3_700));
+            p.put("a3_800", tone(android.R.color.system_accent3_800));
             p.put("n1_10", tone(android.R.color.system_neutral1_10));
             p.put("n1_50", tone(android.R.color.system_neutral1_50));
             p.put("n1_100", tone(android.R.color.system_neutral1_100));

@@ -110,7 +110,7 @@ const darkQuery = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)')
 const systemDark = () => APP ? APP.isDark() : !!(darkQuery && darkQuery.matches);
 const dynamic = () => !!(PAL && OPT.dynamic);
 const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
-const TOKENS = ['bg', 'panel', 'raise', 'line', 'text', 'muted', 'accent', 'accent-deep', 'on-accent', 'on-deep'];
+const TOKENS = ['bg', 'panel', 'raise', 'line', 'text', 'muted', 'accent', 'accent-deep', 'on-accent', 'on-deep', 'container', 'on-container', 'tertiary', 'on-tertiary'];
 function applyColors(){
   const st = document.documentElement.style, p = PAL;
   TOKENS.forEach(k => st.removeProperty('--' + k));
@@ -118,9 +118,11 @@ function applyColors(){
   // Material-3-Rollen aus den Tonstufen: Primary, On-Primary, Container, Surface, On-Surface, Outline
   const t = S.theme === 'dark'
     ? {bg:p.n1_900, panel:rgba(p.n1_800, .94), raise:rgba(p.n1_100, .08), line:rgba(p.n2_400, .3), text:p.n1_100, muted:p.n2_200,
-       accent:p.a1_200, 'accent-deep':p.a1_700, 'on-accent':p.a1_800, 'on-deep':p.a1_100}
+       accent:p.a1_200, 'accent-deep':p.a1_700, 'on-accent':p.a1_800, 'on-deep':p.a1_100,
+       container:p.a1_700, 'on-container':p.a1_100, tertiary:p.a3_700 || p.a1_800, 'on-tertiary':p.a3_100 || p.a1_100}
     : {bg:p.n1_50, panel:rgba(p.n1_10, .95), raise:rgba(p.n1_900, .06), line:rgba(p.n2_400, .35), text:p.n1_900, muted:p.n2_700,
-       accent:p.a1_600, 'accent-deep':p.a1_700, 'on-accent':p.a1_0, 'on-deep':p.a1_0};
+       accent:p.a1_600, 'accent-deep':p.a1_700, 'on-accent':p.a1_0, 'on-deep':p.a1_0,
+       container:p.a1_100, 'on-container':p.a1_800, tertiary:p.a3_100 || p.a1_100, 'on-tertiary':p.a3_800 || p.a1_800};
   for(const k in t) st.setProperty('--' + k, t[k]);
 }
 function routeColors(){
