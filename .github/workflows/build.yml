@@ -19,14 +19,26 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v5
       - name: APK bauen
+        env:
+          NAV_KEYSTORE_B64: ${{ secrets.NAV_KEYSTORE_B64 }}
+          NAV_KEYSTORE_PASSWORD: ${{ secrets.NAV_KEYSTORE_PASSWORD }}
         run: |
-          ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk navigation.apk
+          if [ -n "$NAV_KEYSTORE_B64" ]; then
+            printf '%s' "$NAV_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nav.p12"
+            NAV_KEYSTORE="$RUNNER_TEMP/nav.p12" ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk navigation.apk
+            rm -f "$RUNNER_TEMP/nav.p12"
+            echo "Mit dem festen Schlüssel signierte APK." > kind.txt
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk navigation.apk
+            echo "Debug-APK (kein Signaturschlüssel hinterlegt)." > kind.txt
+          fi
       - name: Prüfsummen
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           {
-            echo "Automatisch gebaute Debug-APK."
+            cat kind.txt
             echo
             echo '```'
             echo "SHA-256 der Datei: $(sha256sum navigation.apk | cut -d' ' -f1)"

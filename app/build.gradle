@@ -16,6 +16,25 @@ android {
         versionName "1.${run}"
     }
 
+    // Feste Signatur, sobald der Build einen Schlüssel bekommt (Secrets im Repo); sonst Debug-Build
+    def keystore = System.getenv('NAV_KEYSTORE')
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('NAV_KEYSTORE_PASSWORD')
+                keyAlias 'navigation'
+                keyPassword System.getenv('NAV_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystore) signingConfig signingConfigs.release
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

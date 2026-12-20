@@ -29,10 +29,12 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
 
 ## APK
 
-Jeder Push auf `main` baut eine Debug-APK und legt sie mit Prüfsumme unter **Releases** ab.
+Jeder Push auf `main` baut eine APK und legt sie mit Prüfsumme unter **Releases** ab.
 Lokal: `./gradlew assembleDebug` (Android SDK nötig).
 
-Die Debug-APK wird bei jedem Build mit einem neuen Schlüssel signiert. Vor dem Installieren
-einer neueren Version muss die alte App deshalb deinstalliert werden.
+Sind im Repo die Secrets `NAV_KEYSTORE_B64` (Keystore, base64) und `NAV_KEYSTORE_PASSWORD` gesetzt,
+wird die APK mit diesem festen Schlüssel signiert: Updates lassen sich dann über die alte Version
+installieren, und der Zertifikat-Fingerabdruck in den Release-Notizen bleibt gleich. Ohne Secrets entsteht
+eine Debug-APK mit wechselndem Schlüssel, vor jedem Update muss die alte App dann deinstalliert werden.
 
 Lizenzen der mitgelieferten Bibliotheken liegen in `web/vendor/`.
