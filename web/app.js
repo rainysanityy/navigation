@@ -13,11 +13,11 @@ const DEFAULTS = {
   routing:    'https://valhalla1.openstreetmap.de',             // Valhalla (FOSSGIS), deutsche Ansagen
   photon:     'https://photon.komoot.io'                        // Photon-Suche
 };
-const CFG = {gpsBridge:'gps', simFactor:3};
+const CFG = {gpsBridge:'gps', traffic:'autobahn', simFactor:3};   // traffic: Weiterleitung der App bzw. von server.py
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({dynamic:true, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const OPT = Object.assign({dynamic:true, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -363,9 +363,12 @@ async function fetchRoute(from, to, heading){
     type:m.type, text:m.instruction, alert:m.verbal_transition_alert_instruction, pre:m.verbal_pre_transition_instruction,
     begin:m.begin_shape_index, end:m.end_shape_index, time:m.time, len:m.length, exit:m.roundabout_exit_count
   }));
+  // Autobahnen auf der Route (z. B. "A 9") für die optionalen Meldungen
+  const roads = [...new Set(leg.maneuvers.flatMap(m => [...(m.street_names || []), ...(m.begin_street_names || [])])
+    .map(n => /^A\s?(\d{1,3})$/.exec(String(n).trim())).filter(Boolean).map(x => 'A' + x[1]))];
   const suf = new Array(man.length + 1).fill(0);
   for(let i = man.length - 1; i >= 0; i--) suf[i] = suf[i+1] + man[i].time;
-  return {coords, cum, man, suf, total:cum[cum.length-1], time:j.trip.summary.time};
+  return {coords, cum, man, suf, roads, total:cum[cum.length-1], time:j.trip.summary.time};
 }
 async function chooseDest(d){
   S.dest = d;
@@ -386,9 +389,11 @@ async function chooseDest(d){
     const b = S.route.coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(S.route.coords[0], S.route.coords[0]));
     S.follow = false; $('locate').classList.remove('on');
     map.fitBounds(b, {padding:{top:110, bottom:230, left:60, right:100}, pitch:0, bearing:0, duration:900});
+    loadTraffic();
   }catch(e){ toast('Keine Route gefunden: ' + e.message); clearRoute(); }
 }
 function clearRoute(){
+  clearTraffic();
   S.route = null; S.dest = null; setRouteLine([]); pin.remove(); $('sheet').hidden = true; $('q').value = ''; $('qClear').hidden = true;
 }
 $('sheetX').onclick = clearRoute;
@@ -401,6 +406,7 @@ function startNav(demo){
   S.nav = true; S.follow = true; S.snapIdx = 0; S.off = 0;
   $('sheet').hidden = true; $('search').hidden = true; $('banner').hidden = false; $('bar').hidden = false; $('locate').classList.add('on');
   say(S.route.man[0].pre || S.route.man[0].text);
+  clearInterval(TRAFFIC.timer); TRAFFIC.timer = setInterval(loadTraffic, 5*60*1000);   // Meldungen während der Fahrt auffrischen
   if(navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { S.wake = l; }).catch(() => {});
   if(demo){
     setGps('sim', 'DEMO');
@@ -409,7 +415,7 @@ function startNav(demo){
 }
 function endNav(arrived){
   if(S.sim){ clearInterval(S.sim.timer); S.sim = null; setGps('', 'GPS'); }
-  S.nav = false;
+  S.nav = false; clearInterval(TRAFFIC.timer); TRAFFIC.said.clear();
   if(S.wake){ S.wake.release().catch(() => {}); S.wake = null; }
   $('banner').hidden = true; $('bar').hidden = true; $('search').hidden = false;
   clearRoute();
@@ -446,6 +452,15 @@ function guide(){
   if(!m.saidNear && dTo <= near){ m.saidNear = m.saidFar = true; say(m.pre || m.text); }
   else if(!m.saidFar && dTo <= far && dTo > near*1.8){ m.saidFar = true; say('In ' + spoken(dTo) + ': ' + (m.alert || m.text)); }
 
+  // Nächste Autobahn-Meldung voraus
+  const tr = TRAFFIC.items.find(x => x.along > along + 50), tb = $('manTraffic');
+  tb.hidden = !tr;
+  if(tr){
+    const d = tr.along - along;
+    tb.textContent = `${tr.label} in ${fmtDist(d)}: ${tr.title}`; tb.className = tr.kind; TRAFFIC.shown = tr;
+    if(d < 5000 && !TRAFFIC.said.has(tr.key)){ TRAFFIC.said.add(tr.key); say(`In ${spoken(d)}: ${tr.label} gemeldet.`); }
+  }
+
   setRouteLine([[s.lon, s.lat], ...R.coords.slice(s.i + 1)]);
   const a = R.coords[s.i], b = R.coords[s.i+1];
   return {lon:s.lon, lat:s.lat, hd: bearing({lon:a[0], lat:a[1]}, {lon:b[0], lat:b[1]})};
@@ -455,7 +470,7 @@ async function reroute(){
   try{
     const R = await fetchRoute(S.pos, S.dest, S.speed > 2 ? S.heading : null);
     if(!S.nav) return;
-    S.route = R; S.snapIdx = 0; S.off = 0; S.manShown = null; setRouteLine(R.coords);
+    S.route = R; S.snapIdx = 0; S.off = 0; S.manShown = null; setRouteLine(R.coords); loadTraffic();
   }catch(e){ toast('Neuberechnung fehlgeschlagen. Nächster Versuch folgt.'); }
 }
 function simTick(){
@@ -483,6 +498,60 @@ $('voiceBtn').onclick = () => {
   toast(S.voice ? 'Sprachansagen an' : 'Sprachansagen aus', 1500);
   if(S.voice) say('Sprachansagen an'); else if(APP) APP.stop(); else if(window.speechSynthesis) speechSynthesis.cancel();
 };
+
+/* ---------- Autobahn-Meldungen (nur wenn in den Einstellungen eingeschaltet) ---------- */
+const TRAFFIC = {items:[], markers:[], timer:null, said:new Set(), shown:null};
+const TKINDS = [['closure', 'Sperrung'], ['warning', 'Verkehrsmeldung'], ['roadworks', 'Baustelle']];
+function clearTraffic(){
+  TRAFFIC.markers.forEach(m => m.remove()); TRAFFIC.markers = []; TRAFFIC.items = []; TRAFFIC.shown = null;
+  if(!S.nav){ clearInterval(TRAFFIC.timer); TRAFFIC.said.clear(); }
+  $('tLine').hidden = true; $('manTraffic').hidden = true; $('tinfo').hidden = true;
+}
+function showTraffic(t){
+  $('tiTitle').textContent = t.title; $('tiSub').textContent = [t.label, t.sub].filter(Boolean).join(' · '); $('tiText').textContent = t.text;
+  $('tinfo').hidden = false;
+}
+async function loadTraffic(){
+  const R = S.route;
+  if(!OPT.traffic || !R || !map){ clearTraffic(); return; }
+  const found = []; let ok = 0;
+  await Promise.all(R.roads.slice(0, 8).flatMap(road => TKINDS.map(async ([kind, label]) => {
+    try{
+      const res = await fetch(`${CFG.traffic}/${road}/services/${kind}`, {cache:'no-store'});
+      if(!res.ok) return;
+      ok++;
+      const list = res.status === 204 ? [] : ((await res.json())[kind] || []);
+      for(const it of list){
+        if(!it || it.future === true || it.future === 'true') continue;
+        const lat = parseFloat(it.coordinate && it.coordinate.lat), lon = parseFloat(it.coordinate && it.coordinate.long);
+        if(!isFinite(lat) || !isFinite(lon)) continue;
+        const s = snap(R, {lat, lon}, 0, R.coords.length - 2);
+        if(s.d > 250) continue;   // nur Meldungen direkt an der Strecke
+        found.push({kind, label, lat, lon, key:String(it.identifier || kind + lat + lon).slice(0, 200),
+          along: R.cum[s.i] + s.t*(R.cum[s.i+1] - R.cum[s.i]),
+          title: String(it.title || label).slice(0, 120), sub: String(it.subtitle || '').trim().slice(0, 160),
+          text: (Array.isArray(it.description) ? it.description.filter(x => typeof x === 'string').join('\n') : '').slice(0, 800)});
+      }
+    }catch(e){}
+  })));
+  if(R !== S.route || !OPT.traffic) return;
+  clearTraffic();
+  const seen = new Set();
+  TRAFFIC.items = found.filter(t => !seen.has(t.key) && seen.add(t.key)).sort((a, b) => a.along - b.along).slice(0, 80);
+  for(const t of TRAFFIC.items){
+    const el = document.createElement('div'); el.className = 'tm ' + t.kind; el.textContent = '!'; el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
+    el.addEventListener('click', e => { e.stopPropagation(); showTraffic(t); });
+    TRAFFIC.markers.push(new maplibregl.Marker({element:el}).setLngLat([t.lon, t.lat]).addTo(map));
+  }
+  const n = TRAFFIC.items.length, c = TRAFFIC.items.filter(t => t.kind === 'closure').length, line = $('tLine');
+  line.hidden = false;
+  line.textContent = !R.roads.length ? 'Keine deutsche Autobahn auf der Strecke, daher keine Meldungen.'
+    : !ok ? 'Autobahn-Meldungen sind gerade nicht abrufbar.'
+    : !n ? 'Keine Autobahn-Meldungen an der Strecke.'
+    : `${n} Autobahn-Meldung${n > 1 ? 'en' : ''} an der Strecke` + (c ? `, davon ${c} Sperrung${c > 1 ? 'en' : ''}` : '') + '. Die Route weicht nicht automatisch aus.';
+}
+$('tiX').onclick = () => { $('tinfo').hidden = true; };
+$('manTraffic').onclick = () => { if(TRAFFIC.shown) showTraffic(TRAFFIC.shown); };
 
 /* ---------- Favoriten ---------- */
 function saveFav(k){
@@ -515,6 +584,7 @@ $('setX').onclick = () => { $('settings').hidden = true; };
 document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   const k = b.dataset.o; OPT[k] = !OPT[k]; store.set('opt', OPT); b.setAttribute('aria-checked', OPT[k]);
   if(k === 'secure' && APP) APP.setSecure(OPT[k]);
+  if(k === 'traffic') loadTraffic();
   if(k === 'dynamic'){
     applyColors();
     if(map && map.getLayer('route-line')){ const c = routeColors(); map.setPaintProperty('route-line', 'line-color', c[0]); map.setPaintProperty('route-case', 'line-color', c[1]); }
@@ -568,6 +638,7 @@ window.navOpenUri = function(uri){
 };
 window.navBack = function(){
   if(!$('settings').hidden){ $('settings').hidden = true; return true; }
+  if(!$('tinfo').hidden){ $('tinfo').hidden = true; return true; }
   if(!$('osk').hidden || $('results').innerHTML){ closeSearch(); return true; }
   if(!$('pick').hidden){ $('pickX').click(); return true; }
   if(!$('sheet').hidden){ clearRoute(); return true; }

@@ -10,15 +10,18 @@ unter /gps weiter. Nur Python-Standardbibliothek.
 """
 import json
 import os
+import re
 import socket
 import sys
 import threading
 import time
+import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8080
 GPSD = ("127.0.0.1", 2947)
 LAN = "--lan" in sys.argv
+AUTOBAHN = re.compile(r"^/autobahn/(A\d{1,3})/services/(warning|closure|roadworks)$")
 fix = {}  # letzte bekannte Position
 
 
@@ -64,6 +67,23 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.dumps(fix).encode() if fresh else b""
             self.send_response(200 if fresh else 204)
             self.send_header("X-Nav-GPS", "1")
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        m = AUTOBAHN.match(path)
+        if m:
+            # Feste Zieladresse, nur diese drei Listen: kein offener Proxy
+            url = f"https://verkehr.autobahn.de/o/autobahn/{m.group(1)}/services/{m.group(2)}"
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Navigation", "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=8) as r:
+                    body = r.read(4_000_000)
+            except Exception:
+                self.send_error(502)
+                return
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()

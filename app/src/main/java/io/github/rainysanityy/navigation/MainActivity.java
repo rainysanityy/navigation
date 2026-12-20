@@ -31,10 +31,16 @@ import android.webkit.WebViewClient;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Zeigt die Web-Oberfläche aus web/ im Vollbild. Sie wird unter https://navigation.local/
@@ -45,6 +51,7 @@ import java.util.Map;
 public class MainActivity extends Activity implements LocationListener {
     private static final String HOST = "navigation.local";
     private static final String START = "https://" + HOST + "/";
+    private static final Pattern AUTOBAHN = Pattern.compile("^/autobahn/(A\\d{1,3})/services/(warning|closure|roadworks)$");
 
     private WebView web;
     private TextToSpeech tts;
@@ -286,6 +293,37 @@ public class MainActivity extends Activity implements LocationListener {
                 fresh ? "OK" : "No Content", h, new ByteArrayInputStream(body));
     }
 
+    /**
+     * Autobahn-Meldungen: feste Zieladresse, nur die drei Listen, neutrale Kennung statt Gerätemodell.
+     * Die Oberfläche ruft das nur ab, wenn die Option eingeschaltet ist.
+     */
+    private WebResourceResponse autobahnResponse(Matcher m) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("https://verkehr.autobahn.de/o/autobahn/" + m.group(1)
+                    + "/services/" + m.group(2)).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("User-Agent", "Navigation");
+            c.setRequestProperty("Accept", "application/json");
+            if (c.getResponseCode() != 200) throw new java.io.IOException("status");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0 && out.size() < 4_000_000) out.write(buf, 0, n);
+            }
+            return new WebResourceResponse("application/json", "utf-8", 200, "OK", headers(),
+                    new ByteArrayInputStream(out.toByteArray()));
+        } catch (Exception e) {
+            return new WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers(),
+                    new ByteArrayInputStream(new byte[0]));
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     /* ---------- Oberfläche aus der App ausliefern ---------- */
 
     private static String mime(String name) {
@@ -308,6 +346,10 @@ public class MainActivity extends Activity implements LocationListener {
             }
             String path = uri.getPath();
             if ("/gps".equals(path)) return gpsResponse();
+            if (path != null) {
+                Matcher m = AUTOBAHN.matcher(path);
+                if (m.matches()) return autobahnResponse(m);
+            }
             if (path == null || "/".equals(path)) path = "/navi.html";
             if (!path.contains("..") && !path.contains("//")) {
                 String name = path.substring(1);

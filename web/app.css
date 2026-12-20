@@ -136,3 +136,11 @@ body.driving .dock,.dock.withspeed{left:auto;right:16px;transform:none;width:min
 .seg{display:flex;gap:6px;margin:6px 0 4px}
 .seg button{flex:1;height:48px;border-radius:14px;background:var(--raise);font-weight:500}
 .seg button[aria-checked="true"]{background:var(--accent);color:var(--on-accent);font-weight:600}
+/* Autobahn-Meldungen */
+.tm{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--warn);color:#1a1300;font:700 20px/1 var(--display);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer}
+.tm.closure{background:var(--danger);color:#fff}
+#manTraffic{display:block;width:100%;text-align:left;padding:9px 20px;background:var(--warn);color:#1a1300;font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#manTraffic.closure{background:var(--danger);color:#fff}
+#tLine{color:var(--warn);font-weight:600;margin:0 0 12px}
+#tinfo{z-index:4;max-height:70%;overflow-y:auto}
+#tiText{white-space:pre-line;margin-top:10px;color:var(--text);font-weight:400;font-size:16px}
