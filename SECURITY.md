@@ -32,7 +32,12 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
 - **Brücke zur Oberfläche** (`NavNative`): wenige Methoden, alle Eingaben werden in Länge und Form begrenzt; nichts davon
   liest Dateien oder startet fremde Apps mit Daten der Seite.
 - **Netz**: kein Klartext, nur Zertifikatsstellen des Systems.
-- **Daten**: kein Backup und keine Geräteübertragung; optionaler Schutz vor Screenshots.
+- **Daten**: kein Backup und keine Geräteübertragung; keine Vorschau in der App-Übersicht (ab Android 13);
+  optionaler Schutz vor Screenshots.
+- **App-Sperre** (optional, ab Android 11): Entsperren mit Fingerabdruck, PIN oder Muster des Geräts beim Öffnen und
+  nach mehr als einer Minute im Hintergrund, nie während einer laufenden Zielführung. Ein- und Ausschalten verlangt
+  ebenfalls eine Entsperrung.
+- **Kennung**: Gerätemodell und Android-Version stehen nicht mehr im User-Agent, der an die Dienste geht.
 - **Links von außen** (`geo:`): werden nur angezeigt; Suche und Route starten erst nach einem Tippen.
 - **Hintergrunddienst**: läuft nur während einer Zielführung, nicht exportiert; die Benachrichtigung zeigt auf dem
   Sperrbildschirm keinen Inhalt.
@@ -45,12 +50,16 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
 
 ### Build (`.github/`)
 
-- Actions auf feste Commits gepinnt, Schreibrechte nur im Release-Job, Dependabot für Aktualisierungen.
+- Actions auf feste Commits gepinnt, Schreibrechte nur in Jobs ohne fremden Code, Dependabot für Aktualisierungen.
+- **Prüfsummen**: Gradle selbst (`distributionSha256Sum`) und alle Build-Abhängigkeiten (`gradle/verification-metadata.xml`)
+  werden bei jedem Build gegen feste SHA-256-Werte geprüft. Die Werte erzeugt der Workflow „Prüfsummen erzeugen“; sie
+  gelten ab dem ersten Abruf als vertrauenswürdig. Nach einer Aktualisierung von Abhängigkeiten muss der Workflow einmal
+  von Hand laufen, sonst bricht der Build ab.
 
 ## Offen
 
 - Die APK ist ohne hinterlegten Schlüssel bei jedem Build anders signiert; die Herkunft lässt sich dann nur über die
   Prüfsumme im Release prüfen.
-- Gradle und seine Abhängigkeiten werden noch nicht gegen feste Prüfsummen geprüft.
+- Gespeicherte Orte liegen unverschlüsselt im privaten Speicher der App; es schützt die Geräteverschlüsselung.
 - In der Web-Version auf dem Mini-PC gibt es keine Server-Freigabeliste; dort begrenzt nur die Content-Security-Policy.
 - Die Dienste sehen weiterhin IP-Adresse, Kartenausschnitte, Suchbegriffe sowie Start und Ziel.

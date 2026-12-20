@@ -1110,6 +1110,50 @@ $('saveList').onclick = () => {
   store.set('places', [{name, sub:(p.name === name || p.name === 'Markierter Ort') ? p.sub : [p.name, p.sub].filter(Boolean).join(', '), lat:p.lat, lon:p.lon}, ...rest].slice(0, 60));
   saved('„' + name + '“ gespeichert');
 };
+// Ordner „Gespeicherte Orte“: ansehen, umbenennen, sortieren, löschen, Route starten
+function el(tag, cls, text){ const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
+function renderFolder(){
+  const ul = $('placeList'); ul.textContent = '';
+  const fav = storedFav(), parked = storedPark(), places = storedList('places'), rows = [];
+  if(fav.home) rows.push({kind:'f', key:'home', icon:'home', name:'Zuhause', sub:[fav.home.name, fav.home.sub].filter(Boolean).join(', '), p:fav.home});
+  if(fav.work) rows.push({kind:'f', key:'work', icon:'work', name:'Arbeit', sub:[fav.work.name, fav.work.sub].filter(Boolean).join(', '), p:fav.work});
+  if(parked) rows.push({kind:'k', icon:'parking', name:'Geparktes Auto', sub:'Abgestellt ' + ago(parked.t), p:{name:'Geparktes Auto', sub:'', lat:parked.lat, lon:parked.lon, fav:true, park:true}});
+  places.forEach((p, i) => rows.push({kind:'p', key:i, icon:'star', name:p.name, sub:p.sub, p:{...p, fav:true}, edit:true}));
+  $('placesEmpty').hidden = rows.length > 0;
+  for(const r of rows){
+    const li = el('li'), head = el('div', 'phead'), ic = el('span', 'pic'), txt = el('div', 'ptxt');
+    html(ic, iconSvg(r.icon)); txt.append(el('b', '', r.name), el('small', '', r.sub || (r.p.lat.toFixed(5) + ', ' + r.p.lon.toFixed(5))));
+    head.append(ic, txt);
+    const act = el('div', 'pact'), btn = (label, fn, cls) => { const b = el('button', 'btn sm' + (cls ? ' ' + cls : ''), label); b.onclick = fn; act.append(b); return b; };
+    btn('Route', () => { $('places').hidden = true; if(S.route) clearRoute(); if(r.p.park){ S.travel = 'foot'; store.set('travel', 'foot'); } chooseDest(r.p); }, 'pri');
+    btn('Zeigen', () => { $('places').hidden = true; if(map){ S.follow = false; $('locate').classList.remove('on'); map.easeTo({center:[r.p.lon, r.p.lat], zoom:16, pitch:0, bearing:0}); } });
+    li.append(head, act);
+    if(r.edit){
+      const form = el('div', 'pedit'), inp = el('input'), ok = el('button', 'btn sm pri', 'Speichern'), no = el('button', 'btn sm', 'Abbrechen');
+      inp.type = 'text'; inp.maxLength = 60; inp.value = r.name; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', 'Neuer Name');
+      form.hidden = true; form.append(inp, ok, no);
+      const write = fn => { const list = storedList('places'); fn(list); store.set('places', list); renderFolder(); renderPlaces(); };
+      btn('Umbenennen', () => { form.hidden = false; act.hidden = true; inp.focus(); inp.select(); });
+      if(r.key > 0) btn('Nach oben', () => write(list => { const [x] = list.splice(r.key, 1); list.splice(r.key - 1, 0, x); }));
+      ok.onclick = () => { const name = inp.value.trim().slice(0, 60); if(name) write(list => { if(list[r.key]) list[r.key].name = name; }); };
+      inp.onkeydown = e => { if(e.key === 'Enter') ok.onclick(); };
+      no.onclick = () => { form.hidden = true; act.hidden = false; };
+      li.append(form);
+    }
+    // Löschen braucht zwei Tipps
+    const del = btn('Löschen', () => {
+      if(!del.classList.contains('arm')){ del.classList.add('arm'); del.textContent = 'Wirklich löschen?'; setTimeout(() => { del.classList.remove('arm'); del.textContent = 'Löschen'; }, 3500); return; }
+      if(r.kind === 'k') store.set('parked', null);
+      else if(r.kind === 'f'){ const f = storedFav(); delete f[r.key]; store.set('fav', f); }
+      else { const list = storedList('places'); list.splice(r.key, 1); store.set('places', list); }
+      renderFolder(); renderPlaces();
+    }, 'danger');
+    ul.append(li);
+  }
+}
+$('placesBtn').onclick = () => { closeSearch(); $('settings').hidden = true; renderFolder(); $('places').hidden = false; };
+$('placesX').onclick = () => { $('places').hidden = true; };
+
 let placeMarkers = [];
 function renderPlaces(){
   if(!map) return;
@@ -1135,6 +1179,9 @@ function syncSettings(){
   $('oDynamic').hidden = !PAL;
   $('oFs').setAttribute('aria-checked', !!document.fullscreenElement);
   $('uOver').value = CFG.overpass; $('uDem').value = CFG.dem; $('uDay').value = CFG.styleDay; $('uNight').value = CFG.styleNight; $('uRoute').value = CFG.routing; $('uPhoton').value = CFG.photon;
+  if(APP && APP.lockAvailable){
+    $('oLock').hidden = !APP.lockAvailable(); $('oLock').setAttribute('aria-checked', APP.lockEnabled());
+  }
   if(APP && APP.blockedHosts){
     const b = hostList(APP.blockedHosts());
     $('blockedBox').hidden = !b.length;
@@ -1150,7 +1197,7 @@ function syncSettings(){
 }
 $('oFs').hidden = !!APP; $('oSecure').hidden = !APP;
 if(APP) APP.setSecure(!!OPT.secure);
-$('setBtn').onclick = () => { closeSearch(); syncSettings(); $('settings').hidden = false; };
+$('setBtn').onclick = () => { closeSearch(); $('places').hidden = true; syncSettings(); $('settings').hidden = false; };
 $('setX').onclick = () => { $('settings').hidden = true; };
 document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   const k = b.dataset.o; OPT[k] = !OPT[k]; store.set('opt', OPT); b.setAttribute('aria-checked', OPT[k]);
@@ -1194,6 +1241,8 @@ $('uSave').onclick = async () => {
   toast('Dienste gespeichert', 2000);
 };
 $('uReset').onclick = async () => { if(APP && APP.resetHosts) APP.resetHosts(); store.set('servers', {}); loadCfg(); nightOk = null; syncSettings(); if(map) map.setStyle(await styleFor(S.theme)); toast('Standard-Dienste aktiv', 2000); };
+$('oLock').onclick = () => { if(APP && APP.setLock) APP.setLock(!APP.lockEnabled()); };   // die App fragt vorher nach Fingerabdruck oder PIN
+window.navLockChanged = () => syncSettings();
 function hostList(json){ try{ const a = JSON.parse(json); return Array.isArray(a) ? a.filter(h => typeof h === 'string').slice(0, 40) : []; }catch(e){ return []; } }
 $('blockedAllow').onclick = () => { if(APP && APP.requestHosts) APP.requestHosts(JSON.stringify(hostList(APP.blockedHosts()).slice(0, 10))); };
 // Nach einer Freigabe im Systemdialog: Karte neu laden
@@ -1225,6 +1274,7 @@ window.navOpenUri = function(uri){
 window.navBack = function(){
   if(S.addVia){ S.addVia = false; closeSearch(); $('pick').hidden = true; if(S.dest) $('sheet').hidden = false; return true; }
   if(!$('savePanel').hidden){ $('savePanel').hidden = true; return true; }
+  if(!$('places').hidden){ $('places').hidden = true; return true; }
   if(!$('settings').hidden){ $('settings').hidden = true; return true; }
   if(!$('tinfo').hidden){ $('tinfo').hidden = true; return true; }
   if(!$('stops').hidden){ $('stops').hidden = true; return true; }

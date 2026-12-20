@@ -3,6 +3,7 @@ package io.github.rainysanityy.navigation;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.KeyguardManager;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -12,17 +13,23 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -82,6 +89,9 @@ public class MainActivity extends Activity implements LocationListener {
     private volatile String pendingUri;
     private boolean pageReady;
     private boolean resumed;
+    private Button lockView;          // liegt über der Oberfläche, solange die App gesperrt ist
+    private boolean locked;
+    private long leftAt;
     private volatile boolean navActive;   // Zielführung läuft: Standort auch im Hintergrund
 
     @Override
@@ -97,11 +107,23 @@ public class MainActivity extends Activity implements LocationListener {
         WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.bg));
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);   // keine Vorschau in der App-Übersicht
         web.setFilterTouchesWhenObscured(true);                              // keine Eingaben unter fremden Overlays
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        setContentView(web);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(getColor(R.color.bg));
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        lockView = new Button(this);
+        lockView.setText("Navigation entsperren");
+        lockView.setAllCaps(false);
+        lockView.setVisibility(View.GONE);
+        lockView.setOnClickListener(v -> authenticate(this::unlock));
+        root.addView(lockView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        setContentView(root);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
+        // Gerätemodell und Android-Version aus der Kennung nehmen, die an Karten-, Such- und Routing-Server geht
+        s.setUserAgentString(WebSettings.getDefaultUserAgent(this).replaceAll("\\(Linux;[^)]*\\)", "(Linux; Android 10; K)"));
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
@@ -155,6 +177,7 @@ public class MainActivity extends Activity implements LocationListener {
         }
         pendingUri = sharedUri(getIntent());
         web.loadUrl(START);
+        if (lockEnabled()) lock();
     }
 
     @Override
@@ -182,6 +205,63 @@ public class MainActivity extends Activity implements LocationListener {
         if (!"geo".equals(scheme) && !"google.navigation".equals(scheme)) return null;
         String text = data.toString();
         return text.length() > 2000 ? null : text;
+    }
+
+    /* ---------- App-Sperre (optional): Fingerabdruck, PIN oder Muster des Geräts ---------- */
+
+    private boolean lockAvailable() {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        return km != null && km.isDeviceSecure();
+    }
+
+    private boolean lockEnabled() {
+        return lockAvailable() && getPreferences(MODE_PRIVATE).getBoolean("lock", false);
+    }
+
+    private void lock() {
+        locked = true;
+        web.setVisibility(View.INVISIBLE);
+        lockView.setVisibility(View.VISIBLE);
+        authenticate(this::unlock);
+    }
+
+    private void unlock() {
+        locked = false;
+        lockView.setVisibility(View.GONE);
+        web.setVisibility(View.VISIBLE);
+    }
+
+    private void authenticate(Runnable onSuccess) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        try {
+            new BiometricPrompt.Builder(this)
+                    .setTitle("Navigation")
+                    .setSubtitle("Entsperren, um fortzufahren")
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .build()
+                    .authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            onSuccess.run();
+                        }
+                    });
+        } catch (RuntimeException ignored) {
+            // bleibt gesperrt; die Schaltfläche in der Mitte startet einen neuen Versuch
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        leftAt = SystemClock.elapsedRealtime();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // Nach mehr als einer Minute im Hintergrund wieder sperren, aber nie während einer laufenden Zielführung
+        if (!locked && !navActive && leftAt > 0 && lockEnabled() && SystemClock.elapsedRealtime() - leftAt > 60000) lock();
     }
 
     @Override
@@ -484,6 +564,28 @@ public class MainActivity extends Activity implements LocationListener {
             runOnUiThread(() -> {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            });
+        }
+
+        @JavascriptInterface
+        public boolean lockAvailable() {
+            return MainActivity.this.lockAvailable();
+        }
+
+        @JavascriptInterface
+        public boolean lockEnabled() {
+            return MainActivity.this.lockEnabled();
+        }
+
+        /** Ein- und Ausschalten der App-Sperre verlangt jeweils eine erfolgreiche Entsperrung. */
+        @JavascriptInterface
+        public void setLock(boolean on) {
+            runOnUiThread(() -> {
+                if (!MainActivity.this.lockAvailable() || locked) return;
+                authenticate(() -> {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("lock", on).apply();
+                    if (pageReady) web.evaluateJavascript("window.navLockChanged&&navLockChanged()", null);
+                });
             });
         }
 
