@@ -1199,7 +1199,7 @@ function syncCar(){
   html($('carWork'), iconSvg((fav.work && fav.work.icon) || 'work') + '<span>Arbeit</span>');
   $('carHome').classList.toggle('unset', !fav.home); $('carWork').classList.toggle('unset', !fav.work);
   const media = !!(APP && APP.mediaKey); $('carMedia').hidden = !media;
-  if(media) html($('carPlay'), '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (APP.musicActive() ? 'M8 6v12M16 6v12' : 'M8 5.5v13l11-6.5z') + '"/></svg>');
+  if(media) html($('carPlay'), PLAY_ICON(APP.musicActive()));
 }
 function setCar(on){
   document.body.classList.toggle('car', on); $('carbar').hidden = !on; store.set('car', on);
@@ -1218,13 +1218,26 @@ $('carHome').onclick = () => carGo('home');
 $('carWork').onclick = () => carGo('work');
 $('carExit').onclick = () => setCar(false);
 $('carStart').onclick = () => { $('settings').hidden = true; setCar(true); };
-$('carMedia').addEventListener('click', e => {
-  const b = e.target.closest('button'); if(!b || !APP || !APP.mediaKey) return;
+const PLAY_ICON = on => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (on ? 'M8 6v12M16 6v12' : 'M8 5.5v13l11-6.5z') + '"/></svg>';
+function syncMusic(){
+  const can = !!(APP && APP.mediaKey);
+  $('musicBtn').hidden = !can;
+  if(can) html($('musicPlay'), PLAY_ICON(APP.musicActive()));
+}
+function mediaPress(which){
+  if(!APP || !APP.mediaKey) return;
   const before = APP.musicActive();
-  APP.mediaKey(b.dataset.m); setTimeout(syncCar, 500);
+  APP.mediaKey(which);
+  setTimeout(() => { syncMusic(); if(document.body.classList.contains('car')) syncCar(); }, 500);
   // Rückmeldung, wenn Wiedergabe/Pause nichts bewirkt hat
-  if(b.dataset.m === 'toggle') setTimeout(() => { if(APP.musicActive() === before) toast('Keine Musik-App hat reagiert. Starte die Wiedergabe einmal direkt in der Musik-App.', 5000); }, 1500);
-});
+  if(which === 'toggle') setTimeout(() => { if(APP.musicActive() === before) toast('Keine Musik-App hat reagiert. Starte die Wiedergabe einmal direkt in der Musik-App.', 5000); }, 1500);
+}
+$('carMedia').addEventListener('click', e => { const b = e.target.closest('button'); if(b) mediaPress(b.dataset.m); });
+// Musik-Taste in der Werkzeugleiste: tauscht die Leiste gegen Zurück, Wiedergabe/Pause, Weiter
+$('musicBtn').onclick = () => { syncMusic(); document.body.classList.add('music'); };
+$('musicBack').onclick = () => { document.body.classList.remove('music'); };
+document.querySelectorAll('#tools .m[data-m]').forEach(b => b.onclick = () => mediaPress(b.dataset.m));
+syncMusic();
 if(store.get('car', false) === true) setCar(true);
 
 /* ---------- Favoriten ---------- *//* ---------- Favoriten ---------- */
@@ -1439,6 +1452,7 @@ function renderDiag(){
     rows.push('Zielführung: ' + (n.nav ? 'aktiv' : 'aus') + ' · im Vordergrund: ' + (n.resumed ? 'ja' : 'nein') + ' · App-Sperre: ' + (n.lock ? 'an' : 'aus'));
     rows.push('Blockierte Server: ' + hostList(APP.blockedHosts()).length);
   }
+  rows.push('Musiksteuerung: ' + (APP && APP.mediaKey ? 'verfügbar' : 'NICHT verfügbar') + ' · Fahrmodus: ' + (document.body.classList.contains('car') ? 'an' : 'aus'));
   rows.push('Karte: ' + (map ? (map.loaded() ? 'geladen' : 'lädt') : 'nicht gestartet') + ' · online: ' + (navigator.onLine === false ? 'nein' : 'ja'));
   rows.push('Fehler: ' + (ERRORS.length ? ERRORS.join(' | ') : 'keine'));
   $('diag').textContent = rows.join('\n');
@@ -1473,6 +1487,7 @@ window.navOpenUri = function(uri){
   }
 };
 window.navBack = function(){
+  if(document.body.classList.contains('music')){ document.body.classList.remove('music'); return true; }
   if(S.addVia){ S.addVia = false; closeSearch(); $('pick').hidden = true; if(S.dest) $('sheet').hidden = false; return true; }
   if(!$('welcome').hidden){ $('welcomeOk').click(); return true; }
   if(!$('savePanel').hidden){ $('savePanel').hidden = true; return true; }

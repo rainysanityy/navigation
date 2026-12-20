@@ -480,3 +480,21 @@ body.car{position:relative;height:calc(100% - 88px)}
 }
 
 #diag{margin:10px 0 0;padding:14px;border-radius:18px;background:var(--raise);font:400 13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;color:var(--text)}
+
+/* ================= Musiksteuerung in der Werkzeugleiste ================= */
+#tools .m{display:none}
+body.music #tools > *{display:none}
+body.music #tools .m{display:grid}
+body.music #tools #musicPlay{background:var(--accent);color:var(--on-accent)}
+body.nav #musicBtn:not([hidden]){display:grid}
+body.car #musicBtn{display:none}          /* im Fahrmodus stehen die Tasten in der Leiste unten */
+/* Niedrige Displays (Handy quer): Tasten kleiner und ohne Beschriftung, damit alle Platz haben */
+@media (max-height:480px){
+  #tools{gap:6px;top:10px}
+  #tools button,body.nav #tools button{height:50px;width:52px;border-radius:18px}
+  #tools button span{display:none}
+  #tools #zin,#tools #zout{height:44px}
+}
+#tools #compassBtn{display:none}
+body.nav #tools #compassBtn{display:grid}
+body.music #tools #compassBtn{display:none}
