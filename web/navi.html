@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src blob:; child-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src blob:; child-src blob:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types nav default">
 <meta name="referrer" content="no-referrer">
 <title>Navigation</title>
 <link href="vendor/maplibre-gl.css" rel="stylesheet" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V">
@@ -171,6 +171,12 @@
     <div class="row mt"><button class="btn sm pri" id="uSave">Speichern</button><button class="btn sm" id="uReset">Standard wiederherstellen</button></div>
     </details>
 
+    <div id="blockedBox" hidden>
+      <h3>Blockierte Verbindungen</h3>
+      <p class="info" id="blockedText"></p>
+      <button class="btn sm mt" id="blockedAllow">Freigabe anfragen</button>
+    </div>
+
     <div id="ttsBox" hidden>
       <h3>Sprachausgabe</h3>
       <p class="info" id="ttsInfo"></p>
@@ -184,6 +190,7 @@
 <div id="osk" class="panel" hidden></div>
 <div id="toast" class="panel" hidden role="status"></div>
 
+<script src="tt.js"></script>
 <script src="vendor/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj"></script>
 <script src="app.js"></script>
 </body>

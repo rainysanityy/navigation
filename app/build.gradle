@@ -31,8 +31,15 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            if (keystore) signingConfig signingConfigs.release
+            // Ohne eigenen Schlüssel mit dem Debug-Schlüssel signiert, aber trotzdem nicht debugfähig
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
         }
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+        warningsAsErrors false
     }
 
     compileOptions {

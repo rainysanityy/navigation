@@ -2,6 +2,7 @@ package io.github.rainysanityy.navigation;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -22,13 +23,17 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -37,9 +42,13 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,6 +62,13 @@ public class MainActivity extends Activity implements LocationListener {
     private static final String HOST = "navigation.local";
     private static final String START = "https://" + HOST + "/";
     private static final Pattern AUTOBAHN = Pattern.compile("^/autobahn/(A\\d{1,3})/services/(warning|closure|roadworks)$");
+
+    /** Server, die die Oberfläche ohne Rückfrage erreichen darf. Weitere nur nach Bestätigung in einem Systemdialog. */
+    private static final String[] DEFAULT_HOSTS = {"tiles.openfreemap.org", "photon.komoot.io", "valhalla1.openstreetmap.de",
+            "overpass-api.de", "s3.amazonaws.com"};
+    private static final Pattern HOSTNAME = Pattern.compile("^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$");
+    private final Set<String> allowedHosts = ConcurrentHashMap.newKeySet();
+    private final Set<String> blockedHosts = ConcurrentHashMap.newKeySet();
 
     private WebView web;
     private TextToSpeech tts;
@@ -73,6 +89,11 @@ public class MainActivity extends Activity implements LocationListener {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        allowedHosts.addAll(Arrays.asList(DEFAULT_HOSTS));
+        for (String h : getPreferences(MODE_PRIVATE).getStringSet("hosts", new HashSet<>())) {
+            if (h != null && HOSTNAME.matcher(h).matches()) allowedHosts.add(h);
+        }
+
         WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.bg));
@@ -87,6 +108,20 @@ public class MainActivity extends Activity implements LocationListener {
         s.setGeolocationEnabled(false);          // Standort kommt nur über /gps aus dieser App
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSupportMultipleWindows(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setAllowFileAccessFromFileURLs(false);
+        s.setAllowUniversalAccessFromFileURLs(false);
+        s.setDatabaseEnabled(false);
+        // Die Seite bekommt von der Webansicht keinerlei Geräterechte: kein Mikrofon, keine Kamera, kein Standort, keine Dateien
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest request) { request.deny(); }
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) { cb.invoke(origin, false, false); }
+            @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, android.os.Message msg) { return false; }
+            @Override public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams params) {
+                cb.onReceiveValue(null);
+                return true;
+            }
+        });
         s.setSafeBrowsingEnabled(false);         // keine URL-Prüfung über fremde Dienste
         web.addJavascriptInterface(new Bridge(), "NavNative");
         web.setWebViewClient(new Client());
@@ -357,8 +392,10 @@ public class MainActivity extends Activity implements LocationListener {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             if (!HOST.equals(uri.getHost())) {
-                // Nach außen nur verschlüsselt; alles andere wird schon hier verworfen
-                if ("https".equals(uri.getScheme())) return null;
+                // Nach außen nur verschlüsselt und nur zu freigegebenen Servern; alles andere wird schon hier verworfen
+                String h = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+                if ("https".equals(uri.getScheme()) && allowedHosts.contains(h)) return null;
+                if (HOSTNAME.matcher(h).matches() && blockedHosts.size() < 40) blockedHosts.add(h);
                 return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden",
                         headers(), new ByteArrayInputStream(new byte[0]));
             }
@@ -448,6 +485,56 @@ public class MainActivity extends Activity implements LocationListener {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             });
+        }
+
+        @JavascriptInterface
+        public String allowedHosts() {
+            return new JSONArray(allowedHosts).toString();
+        }
+
+        @JavascriptInterface
+        public String blockedHosts() {
+            return new JSONArray(blockedHosts).toString();
+        }
+
+        /** Weitere Server freigeben. Entscheidet der Nutzer in einem Dialog des Systems, nicht die Oberfläche. */
+        @JavascriptInterface
+        public void requestHosts(String json) {
+            final Set<String> ask = new HashSet<>();
+            try {
+                JSONArray a = new JSONArray(json == null || json.length() > 4000 ? "[]" : json);
+                for (int i = 0; i < a.length() && i < 10; i++) {
+                    String h = String.valueOf(a.opt(i)).toLowerCase(Locale.ROOT);
+                    if (HOSTNAME.matcher(h).matches() && !allowedHosts.contains(h)) ask.add(h);
+                }
+            } catch (Exception ignored) {
+            }
+            if (ask.isEmpty()) return;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Weitere Server erlauben?")
+                        .setMessage("Die App möchte künftig auch diese Server kontaktieren:\n\n" + String.join("\n", ask)
+                                + "\n\nSie sehen dann deine IP-Adresse und die Anfragen der App.")
+                        .setNegativeButton("Nicht erlauben", null)
+                        .setPositiveButton("Erlauben", (d, w) -> {
+                            allowedHosts.addAll(ask);
+                            blockedHosts.removeAll(ask);
+                            Set<String> extra = new HashSet<>(allowedHosts);
+                            extra.removeAll(Arrays.asList(DEFAULT_HOSTS));
+                            getPreferences(MODE_PRIVATE).edit().putStringSet("hosts", extra).apply();
+                            if (pageReady) web.evaluateJavascript("window.navHostsChanged&&navHostsChanged()", null);
+                        })
+                        .show();
+            });
+        }
+
+        /** Zurück auf die Standard-Server. Einschränken braucht keine Rückfrage. */
+        @JavascriptInterface
+        public void resetHosts() {
+            allowedHosts.clear();
+            allowedHosts.addAll(Arrays.asList(DEFAULT_HOSTS));
+            getPreferences(MODE_PRIVATE).edit().remove("hosts").apply();
         }
 
         @JavascriptInterface

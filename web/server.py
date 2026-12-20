@@ -92,8 +92,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path in ("/", ""):
             self.path = "/navi.html"
-        elif path.endswith(".py"):
-            self.send_error(404)
+        elif not path.endswith((".html", ".js", ".css", ".woff2")) or "/." in path:
+            self.send_error(404)   # nur die Dateien der Oberfläche, nichts anderes aus dem Ordner
             return
         super().do_GET()
 

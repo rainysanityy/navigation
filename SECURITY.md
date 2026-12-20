@@ -1,0 +1,56 @@
+# Sicherheit
+
+Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
+
+## Wovor
+
+1. **Manipulierte Antworten der Dienste** (Karte, Suche, Routing, Overpass, Autobahn-Schnittstelle): Sie sollen weder Code
+   einschleusen noch die App in einen falschen Zustand bringen.
+2. **Abfluss von Daten** an Stellen, die der Nutzer nicht freigegeben hat.
+3. **Andere Apps und Webseiten**, die die App über Links fernsteuern oder ihr Fenster überlagern.
+4. **Angriffe auf die Lieferkette**: veränderte Bibliotheken oder Build-Bausteine.
+
+## Wie
+
+### Oberfläche (`web/`)
+
+- **Content-Security-Policy**: nur eigene Skripte und Stile, keine Inline-Skripte, keine Frames, Verbindungen nur über https.
+- **Trusted Types** sind erzwungen. HTML gelangt nur über `html()`/`addHTML()` in `app.js` ins Dokument (Regel `nav`);
+  fremder Code darf nur den Karten-Worker starten (Regel `default` in `tt.js`). Text aus Diensten läuft immer durch `esc()`
+  oder wird als reiner Text gesetzt.
+- **Ein Netzwerkzugang** (`api()`): ohne Cookies und Referrer, mit Zeitlimit und Größengrenze, nur JSON.
+- **Prüfung fremder Daten**: Routen (`buildRoute`), Suchtreffer (`placeFrom`), Stopps, Meldungen, Höhen und Tempolimits werden
+  auf Typ, Wertebereich und Menge geprüft, Texte gekürzt. Gespeicherte Orte werden beim Lesen genauso geprüft.
+- **Kartenbibliothek** liegt im Paket, wird per Prüfsumme (SRI) geladen und bei jedem Build mit dem npm-Original verglichen.
+
+### Android-App (`app/`)
+
+- **Server-Freigabeliste in der App**: Die Webansicht erreicht nur die Standard-Server. Weitere Server gibt allein der Nutzer
+  in einem Dialog des Systems frei, nicht die Oberfläche. Blockierte Verbindungen stehen in den Einstellungen.
+- **Webansicht ohne Geräterechte**: kein Datei-, Inhalts-, Standort-, Kamera- oder Mikrofonzugriff, keine neuen Fenster,
+  kein Autofill, keine Statistik, kein Safe Browsing über fremde Dienste, Eingaben unter fremden Overlays werden ignoriert.
+- **Brücke zur Oberfläche** (`NavNative`): wenige Methoden, alle Eingaben werden in Länge und Form begrenzt; nichts davon
+  liest Dateien oder startet fremde Apps mit Daten der Seite.
+- **Netz**: kein Klartext, nur Zertifikatsstellen des Systems.
+- **Daten**: kein Backup und keine Geräteübertragung; optionaler Schutz vor Screenshots.
+- **Links von außen** (`geo:`): werden nur angezeigt; Suche und Route starten erst nach einem Tippen.
+- **Hintergrunddienst**: läuft nur während einer Zielführung, nicht exportiert; die Benachrichtigung zeigt auf dem
+  Sperrbildschirm keinen Inhalt.
+- **Build**: nicht debugfähige Release-APK, Android Lint bricht bei Fehlern ab.
+
+### Mini-PC (`web/server.py`)
+
+- Lauscht nur auf `localhost`, prüft den Host-Header, liefert nur die Dateien der Oberfläche aus und leitet
+  ausschließlich drei feste Listen der Autobahn-Schnittstelle weiter.
+
+### Build (`.github/`)
+
+- Actions auf feste Commits gepinnt, Schreibrechte nur im Release-Job, Dependabot für Aktualisierungen.
+
+## Offen
+
+- Die APK ist ohne hinterlegten Schlüssel bei jedem Build anders signiert; die Herkunft lässt sich dann nur über die
+  Prüfsumme im Release prüfen.
+- Gradle und seine Abhängigkeiten werden noch nicht gegen feste Prüfsummen geprüft.
+- In der Web-Version auf dem Mini-PC gibt es keine Server-Freigabeliste; dort begrenzt nur die Content-Security-Policy.
+- Die Dienste sehen weiterhin IP-Adresse, Kartenausschnitte, Suchbegriffe sowie Start und Ziel.

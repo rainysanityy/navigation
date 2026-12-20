@@ -22,6 +22,46 @@ loadCfg();
 const OPT = Object.assign({limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
+
+/* ---------- Sicherheit: eine HTML-Senke, ein Netzwerkzugang, strenge Prüfung fremder Daten ---------- */
+// Einzige Stelle, an der HTML ins Dokument gelangt (Trusted-Types-Regel "nav", siehe tt.js).
+// Aufrufer setzen nur eigene Vorlagen ein; Text aus Diensten oder Eingaben läuft vorher durch esc().
+const TT = window.NAV_TT || null;
+function html(el, markup){ el.innerHTML = TT ? TT.createHTML(markup) : markup; }
+function addHTML(el, markup){ el.insertAdjacentHTML('beforeend', TT ? TT.createHTML(markup) : markup); }
+// Einziger Netzwerkzugang für Daten: ohne Cookies und Referrer, mit Zeitlimit und Größengrenze, nur JSON.
+async function api(url, o){
+  o = o || {};
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), o.timeout || 15000);
+  if(o.signal) o.signal.addEventListener('abort', () => ctl.abort());
+  try{
+    const res = await fetch(url, {method:o.method || 'GET', body:o.body, headers:o.headers, signal:ctl.signal,
+      credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store', mode:o.local ? 'same-origin' : 'cors'});
+    if(o.raw) return res;
+    const max = o.max || 8e6;
+    if((+res.headers.get('content-length') || 0) > max) throw new Error('Antwort zu groß');
+    const text = await res.text();
+    if(text.length > max) throw new Error('Antwort zu groß');
+    let json = null;
+    if(text){ try{ json = JSON.parse(text); }catch(e){ throw new Error('Unerwartete Antwort'); } }
+    return {ok:res.ok, status:res.status, json:(json && typeof json === 'object') ? json : {}};
+  }finally{ clearTimeout(timer); }
+}
+const clip = (v, n) => (typeof v === 'string' || typeof v === 'number') ? String(v).slice(0, n) : '';
+const okLat = v => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 90;
+const okLon = v => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 180;
+const posNum = v => (typeof v === 'number' && isFinite(v) && v >= 0) ? v : 0;
+// Gespeicherte Orte werden beim Lesen geprüft, als kämen sie von außen
+function cleanPlace(p){
+  if(!p || typeof p !== 'object' || !okLat(p.lat) || !okLon(p.lon)) return null;
+  const o = {name:clip(p.name, 120) || 'Ort', sub:clip(p.sub, 200), lat:p.lat, lon:p.lon};
+  if(p.fav === true) o.fav = true;
+  return o;
+}
+function storedList(k){ const v = store.get(k, []); return Array.isArray(v) ? v.slice(0, 80).map(cleanPlace).filter(Boolean) : []; }
+function storedFav(){ const v = store.get('fav', {}), o = {}; if(v && typeof v === 'object') for(const k of ['home', 'work']){ const p = cleanPlace(v[k]); if(p) o[k] = p; } return o; }
+function storedPark(){ const v = store.get('parked', null); return (v && okLat(v.lat) && okLon(v.lon)) ? {lat:v.lat, lon:v.lon, t:posNum(v.t)} : null; }
+
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rad = d => d * Math.PI / 180;
 function dist(a, b){ const x = rad(b.lon-a.lon)*Math.cos(rad((a.lat+b.lat)/2)), y = rad(b.lat-a.lat); return Math.hypot(x,y)*6371000; }
@@ -162,7 +202,7 @@ function say(text){
 /* ---------- Karte ---------- */
 async function styleFor(theme){
   if(theme === 'light') return CFG.styleDay;
-  if(nightOk === null){ try{ nightOk = (await fetch(CFG.styleNight)).ok; }catch(e){ nightOk = false; } }
+  if(nightOk === null){ try{ nightOk = (await api(CFG.styleNight, {raw:true})).ok; }catch(e){ nightOk = false; } }
   return nightOk ? CFG.styleNight : CFG.styleDay;
 }
 function routeGeo(coords){ return {type:'Feature', geometry:{type:'LineString', coordinates: coords || []}}; }
@@ -223,10 +263,10 @@ async function initMap(){
   });
 
   const pe = document.createElement('div'); pe.className = 'puck';
-  pe.innerHTML = '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#fff"/><circle class="pk" cx="23" cy="23" r="17"/><path class="pa" d="M23 11l8 20-8-5-8 5z"/></svg>';
+  html(pe, '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#fff"/><circle class="pk" cx="23" cy="23" r="17"/><path class="pa" d="M23 11l8 20-8-5-8 5z"/></svg>');
   puck = new maplibregl.Marker({element:pe, rotationAlignment:'map', pitchAlignment:'map'});
   const de = document.createElement('div'); de.className = 'pin';
-  de.innerHTML = '<svg viewBox="0 0 48 48"><path d="M24 45s14-13 14-25a14 14 0 1 0-28 0c0 12 14 25 14 25z" fill="currentColor" stroke="#fff" stroke-width="2.5"/><circle cx="24" cy="20" r="5" fill="#fff"/></svg>';
+  html(de, '<svg viewBox="0 0 48 48"><path d="M24 45s14-13 14-25a14 14 0 1 0-28 0c0 12 14 25 14 25z" fill="currentColor" stroke="#fff" stroke-width="2.5"/><circle cx="24" cy="20" r="5" fill="#fff"/></svg>');
   pin = new maplibregl.Marker({element:de, anchor:'bottom'});
   startGps();
 }
@@ -273,7 +313,7 @@ setInterval(() => {
 }, 2000);
 function setGps(cls, label){
   const g = $('gps'); g.className = cls; g.hidden = cls === 'ok';
-  if(cls === 'sim') g.textContent = label; else g.innerHTML = GPS_OFF;
+  if(cls === 'sim') g.textContent = label; else html(g, GPS_OFF);
 }
 $('gps').onclick = () => toast($('gps').className === 'sim' ? 'Der Standort kommt gerade nicht vom GPS.' : 'Noch kein Standort. Im Freien kann das eine Minute dauern. Ohne GPS: Karte antippen und „Standort hier setzen“ wählen.', 6000);
 
@@ -301,12 +341,12 @@ async function startGps(){
   // 1) GPS-Brücke von server.py (gpsd im Auto), 2) Standort des Browsers
   if(location.protocol.startsWith('http')){
     try{
-      const r = await fetch(CFG.gpsBridge, {cache:'no-store'});
+      const r = await api(CFG.gpsBridge, {raw:true, local:true, timeout:4000});
       if(r.headers.get('X-Nav-GPS')){
         let lastT = null;
         setInterval(async () => {
           try{
-            const r = await fetch(CFG.gpsBridge, {cache:'no-store'});
+            const r = await api(CFG.gpsBridge, {raw:true, local:true, timeout:4000});
             if(r.status !== 200) return;
             const j = await r.json(), age = +j.age || 0;
             if(age > 4000) return;                                   // zu alt, um als aktuelle Position zu gelten
@@ -330,29 +370,31 @@ async function startGps(){
 /* ---------- Suche ---------- */
 let searchT, searchAbort;
 function placeFrom(f){
-  const p = f.properties, [lon, lat] = f.geometry.coordinates;
-  const street = [p.street, p.housenumber].filter(Boolean).join(' ');
-  const name = p.name || street || p.city || 'Ort';
-  const sub = [p.name ? street : '', [p.postcode, p.city || p.county].filter(Boolean).join(' '), p.country].filter(Boolean).join(', ');
-  return {name, sub, lat, lon};
+  // Treffer des Suchdienstes: Koordinaten und Texte prüfen, bevor sie irgendwo landen
+  const p = f && f.properties, g = f && f.geometry && f.geometry.coordinates;
+  if(!p || typeof p !== 'object' || !Array.isArray(g) || !okLon(g[0]) || !okLat(g[1])) return null;
+  const t = k => clip(p[k], 80), street = [t('street'), t('housenumber')].filter(Boolean).join(' ');
+  const name = t('name') || street || t('city') || 'Ort';
+  const sub = [t('name') ? street : '', [t('postcode'), t('city') || t('county')].filter(Boolean).join(' '), t('country')].filter(Boolean).join(', ');
+  return {name, sub, lat:g[1], lon:g[0]};
 }
 function renderResults(list, cap){
   const ul = $('results'); ul._items = list;
-  ul.innerHTML = (cap && list.length ? `<li class="cap">${cap}</li>` : '') +
-    list.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`).join('');
+  html(ul, (cap && list.length ? `<li class="cap">${cap}</li>` : '') +
+    list.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`).join(''));
 }
 function showRecents(){
-  const fav = store.get('fav', {}), places = store.get('places', []);
+  const fav = storedFav(), places = storedList('places');
   const favs = ['home', 'work'].filter(k => fav[k]).map(k => ({...fav[k], name:(k === 'home' ? 'Zuhause' : 'Arbeit'), sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', '), del:'f:' + k}));
-  const parked = store.get('parked', null);
+  const parked = storedPark();
   if(parked) favs.push({name:'Geparktes Auto', sub:'Abgestellt ' + ago(parked.t), lat:parked.lat, lon:parked.lon, fav:true, park:true, del:'k:park'});
   const saved = places.map((p, i) => ({...p, fav:true, del:'p:' + i}));
-  const rec = OPT.recents ? store.get('recent', []) : [], list = [...favs, ...saved, ...rec], ul = $('results'); ul._items = list;
+  const rec = OPT.recents ? storedList('recent') : [], list = [...favs, ...saved, ...rec], ul = $('results'); ul._items = list;
   const chips = '<li class="chips">' + CATS.map(c => `<button data-cat="${c[0]}">${iconSvg(c[0])}${c[1]}</button>`).join('') + '</li>';
   const row = (r, i) => `<li${r.del ? ' class="row2"' : ''}><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button>` +
     (r.del ? `<button class="del" data-del="${r.del}" aria-label="${esc(r.name)} entfernen">✕</button>` : '') + '</li>';
   const part = (cap, items, off) => items.length ? `<li class="cap">${cap}</li>` + items.map((r, i) => row(r, i + off)).join('') : '';
-  ul.innerHTML = chips + part('Favoriten', favs, 0) + part('Gespeichert', saved, favs.length) + part('Zuletzt', rec, favs.length + saved.length);
+  html(ul, chips + part('Favoriten', favs, 0) + part('Gespeichert', saved, favs.length) + part('Zuletzt', rec, favs.length + saved.length));
 }
 async function doSearch(q){
   if(searchAbort) searchAbort.abort();
@@ -362,20 +404,20 @@ async function doSearch(q){
   let url = `${CFG.photon}/api/?q=${encodeURIComponent(q)}&limit=6&lang=de`;
   if(c && OPT.bias) url += `&lat=${c.lat.toFixed(1)}&lon=${c.lon.toFixed(1)}`;   // nur grob gerundet
   try{
-    const j = await (await fetch(url, {signal:searchAbort.signal})).json();
-    const list = (j.features || []).map(placeFrom);
+    const j = (await api(url, {signal:searchAbort.signal, max:2e6})).json;
+    const list = (Array.isArray(j.features) ? j.features.slice(0, 20) : []).map(placeFrom).filter(Boolean);
     const ref = S.pos;   // Entfernung dazuschreiben, wenn der Standort bekannt ist
-    if(list.length) renderResults(list.map(p => ({name:p.name, sub:[p.sub, ref ? fmtDist(dist(ref, p)) : ''].filter(Boolean).join(' · '), base:p}))); else $('results').innerHTML = '<li class="cap">Nichts gefunden</li>';
-  }catch(e){ if(e.name !== 'AbortError') $('results').innerHTML = '<li class="cap">Suche nicht erreichbar</li>'; }
+    if(list.length) renderResults(list.map(p => ({name:p.name, sub:[p.sub, ref ? fmtDist(dist(ref, p)) : ''].filter(Boolean).join(' · '), base:p}))); else html($('results'), '<li class="cap">Nichts gefunden</li>');
+  }catch(e){ if(e.name !== 'AbortError') html($('results'), '<li class="cap">Suche nicht erreichbar</li>'); }
 }
 function onQuery(){
   const q = $('q').value.trim(); $('qClear').hidden = !$('q').value; $('qSearch').hidden = q.length < 2;
   clearTimeout(searchT);
   if(q.length < 3){ showRecents(); return; }
   if(OPT.typeahead) searchT = setTimeout(() => doSearch(q), 300);
-  else if(S.lastSearched !== q) $('results').innerHTML = '';
+  else if(S.lastSearched !== q) html($('results'), '');
 }
-function closeSearch(){ $('qSearch').hidden = true; $('results').innerHTML = ''; $('q').blur(); $('osk').hidden = true; }
+function closeSearch(){ $('qSearch').hidden = true; html($('results'), ''); $('q').blur(); $('osk').hidden = true; }
 $('q').addEventListener('input', onQuery);
 $('q').addEventListener('focus', () => { $('pick').hidden = true; if(S.kbd) $('osk').hidden = false; onQuery(); });
 function submitSearch(){
@@ -393,8 +435,8 @@ $('results').addEventListener('click', e => {
   if(b.dataset.del){
     const [kind, key] = b.dataset.del.split(':');
     if(kind === 'k') store.set('parked', null);
-    else if(kind === 'f'){ const fav = store.get('fav', {}); delete fav[key]; store.set('fav', fav); }
-    else { const pl = store.get('places', []); pl.splice(+key, 1); store.set('places', pl); }
+    else if(kind === 'f'){ const fav = storedFav(); delete fav[key]; store.set('fav', fav); }
+    else { const pl = storedList('places'); pl.splice(+key, 1); store.set('places', pl); }
     showRecents(); renderPlaces(); return;
   }
   if(b.dataset.more){ $('q').value = b.dataset.more; $('qClear').hidden = false; doSearch(b.dataset.more); return; }
@@ -498,8 +540,8 @@ function applyPois(){
 async function nearby(cat){
   const c = CATS.find(x => x[0] === cat), src = map && poiSource(), ul = $('results');
   $('q').blur(); $('osk').hidden = true;
-  if(!c || !src){ ul.innerHTML = '<li class="cap">Die Karte ist noch nicht geladen</li>'; return; }
-  ul._items = []; ul.innerHTML = '<li class="cap">Suche im Kartenausschnitt …</li>';
+  if(!c || !src){ html(ul, '<li class="cap">Die Karte ist noch nicht geladen</li>'); return; }
+  ul._items = []; html(ul, '<li class="cap">Suche im Kartenausschnitt …</li>');
   // Orte stecken erst ab Zoom 14 vollständig in den Kartendaten
   if(map.getZoom() < 14){
     S.follow = false; $('locate').classList.remove('on');
@@ -519,15 +561,15 @@ async function nearby(cat){
   }
   list.sort((a, b) => a.d - b.d);
   const top = list.slice(0, 12).map(p => ({name:p.name, sub:p.sub + ' · ' + fmtDist(p.d), base:{name:p.name, sub:p.sub, lat:p.lat, lon:p.lon}}));
-  if(top.length) renderResults(top, c[1] + ' im Kartenausschnitt'); else ul.innerHTML = `<li class="cap">Im Kartenausschnitt nichts gefunden</li>`;
-  ul.insertAdjacentHTML('beforeend', `<li><button class="more" data-more="${esc(c[3])}">Weiter entfernt suchen (über den Suchdienst)</button></li>`);
+  if(top.length) renderResults(top, c[1] + ' im Kartenausschnitt'); else html(ul, `<li class="cap">Im Kartenausschnitt nichts gefunden</li>`);
+  addHTML(ul, `<li><button class="more" data-more="${esc(c[3])}">Weiter entfernt suchen (über den Suchdienst)</button></li>`);
 }
 
 /* Bildschirmtastatur für Touch-Displays ohne Tastatur */
 (function buildOsk(){
   const rows = ['1234567890ß', 'qwertzuiopü', 'asdfghjklöä', 'yxcvbnm-.'];
-  $('osk').innerHTML = rows.map(r => '<div>' + [...r].map(c => `<button data-k="${c}">${c}</button>`).join('') + '</div>').join('') +
-    '<div><button class="w" data-k="go">Suchen</button><button class="sp" data-k=" ">Leerzeichen</button><button class="w" data-k="back">⌫</button></div>';
+  html($('osk'), rows.map(r => '<div>' + [...r].map(c => `<button data-k="${c}">${c}</button>`).join('') + '</div>').join('') +
+    '<div><button class="w" data-k="go">Suchen</button><button class="sp" data-k=" ">Leerzeichen</button><button class="w" data-k="back">⌫</button></div>');
   $('osk').addEventListener('pointerdown', e => {
     const b = e.target.closest('button'); if(!b) return; e.preventDefault();
     const k = b.dataset.k, q = $('q');
@@ -555,9 +597,9 @@ async function openPick(ll, ext){
   if(ext){ S.follow = false; $('locate').classList.remove('on'); map.easeTo({center:[ll.lng, ll.lat], zoom:Math.max(map.getZoom(), 14)}); return; }   // von außen: keine Adressabfrage
   const mine = S.pick;
   try{
-    const j = await (await fetch(`${CFG.photon}/reverse?lat=${ll.lat}&lon=${ll.lng}&lang=de`)).json();
-    if(j.features && j.features[0] && S.pick === mine){
-      const p = placeFrom(j.features[0]); mine.name = p.name; mine.sub = p.sub;
+    const j = (await api(`${CFG.photon}/reverse?lat=${ll.lat}&lon=${ll.lng}&lang=de`, {max:1e6})).json;
+    const p = Array.isArray(j.features) && j.features[0] ? placeFrom(j.features[0]) : null;
+    if(p && S.pick === mine){ mine.name = p.name; mine.sub = p.sub;
       $('pickName').textContent = p.name; $('pickSub').textContent = p.sub;
     }
   }catch(e){}
@@ -568,17 +610,24 @@ $('pickHere').onclick = () => { $('pick').hidden = true; pin.remove(); S.manual 
 
 // Route aus einer Valhalla-Antwort. Mehrere Abschnitte (Zwischenziele) werden zu einer durchgehenden Strecke verbunden.
 function buildRoute(trip){
+  const bad = () => { throw new Error('Unerwartete Antwort des Routing-Dienstes'); };
+  if(!trip || typeof trip !== 'object' || !Array.isArray(trip.legs) || !trip.legs.length || trip.legs.length > 8) bad();
   const coords = [], man = [], names = [], viaIdx = [];
   trip.legs.forEach((leg, li) => {
+    if(!leg || typeof leg.shape !== 'string' || leg.shape.length > 6e6 || !Array.isArray(leg.maneuvers) || leg.maneuvers.length > 8000) bad();
     const c = decode6(leg.shape), off = coords.length ? coords.length - 1 : 0, more = li < trip.legs.length - 1;
+    if(c.length < 2 || coords.length + c.length > 600000 || c.some(p => !okLon(p[0]) || !okLat(p[1]))) bad();
+    const idx = v => Math.max(0, Math.min(c.length - 1, v | 0)) + off;
     for(let i = coords.length ? 1 : 0; i < c.length; i++) coords.push(c[i]);
     for(const m of leg.maneuvers){
-      names.push(...(m.street_names || []), ...(m.begin_street_names || []));
-      const via = more && m.type >= 4 && m.type <= 6;
-      man.push({type:m.type, text:via ? 'Zwischenziel' + (S.via[li] ? ': ' + S.via[li].name : '') : m.instruction, alert:m.verbal_transition_alert_instruction,
-        pre:via ? 'Sie haben ein Zwischenziel erreicht.' : m.verbal_pre_transition_instruction,
-        begin:m.begin_shape_index + off, end:m.end_shape_index + off, time:m.time, len:m.length, exit:m.roundabout_exit_count});
+      if(!m || typeof m !== 'object') bad();
+      for(const list of [m.street_names, m.begin_street_names]) if(Array.isArray(list)) list.slice(0, 8).forEach(n => names.push(clip(n, 60)));
+      const type = (m.type | 0), via = more && type >= 4 && type <= 6;
+      man.push({type, text:via ? 'Zwischenziel' + (S.via[li] ? ': ' + S.via[li].name : '') : clip(m.instruction, 240), alert:clip(m.verbal_transition_alert_instruction, 240),
+        pre:via ? 'Sie haben ein Zwischenziel erreicht.' : clip(m.verbal_pre_transition_instruction, 300),
+        begin:idx(m.begin_shape_index), end:idx(m.end_shape_index), time:posNum(m.time), len:posNum(m.length), exit:(m.roundabout_exit_count | 0)});
     }
+    if(!man.length) bad();
     if(more) viaIdx.push(coords.length - 1);
   });
   const cum = [0];
@@ -588,7 +637,7 @@ function buildRoute(trip){
   const suf = new Array(man.length + 1).fill(0);
   for(let i = man.length - 1; i >= 0; i--) suf[i] = suf[i+1] + man[i].time;
   return {coords, cum, man, suf, roads, viaAt:viaIdx.map(i => cum[i]), shape:encode6(coords), travel:S.travel, ele:null, alts:[],
-    total:cum[cum.length-1], time:trip.summary.time};
+    total:cum[cum.length-1], time:posNum(trip.summary && trip.summary.time)};
 }
 async function fetchRoute(from, to, heading, alts){
   const start = {lat:from.lat, lon:from.lon};
@@ -604,11 +653,10 @@ async function fetchRoute(from, to, heading, alts){
   const body = {locations:[start, ...S.via.map(v => ({lat:v.lat, lon:v.lon})), {lat:to.lat, lon:to.lon}], costing, units:'kilometers', language:'de-DE'};
   if(Object.keys(opts).length) body.costing_options = {[costing]: opts};
   if(alts && !S.via.length) body.alternates = 2;   // Auswahl nur ohne Zwischenziele
-  const res = await fetch(CFG.routing + '/route?json=' + encodeURIComponent(JSON.stringify(body)));
-  const j = await res.json();
-  if(!res.ok || !j.trip) throw new Error(j.error || 'Keine Route');
+  const res = await api(CFG.routing + '/route?json=' + encodeURIComponent(JSON.stringify(body)), {max:4e7, timeout:25000}), j = res.json;
+  if(!res.ok || !j.trip) throw new Error(clip(j.error, 140) || 'Keine Route');
   const R = buildRoute(j.trip);
-  if(alts) R.alts = (j.alternates || []).map(a => { try{ return a && a.trip ? buildRoute(a.trip) : null; }catch(e){ return null; } }).filter(Boolean);
+  if(alts) R.alts = (Array.isArray(j.alternates) ? j.alternates.slice(0, 3) : []).map(a => { try{ return a && a.trip ? buildRoute(a.trip) : null; }catch(e){ return null; } }).filter(Boolean);
   return R;
 }
 async function chooseDest(d){
@@ -619,7 +667,7 @@ async function chooseDest(d){
     d = S.dest;
   }
   S.addVia = false; S.dest = d;
-  if(OPT.recents && !d.fav) store.set('recent', [d, ...store.get('recent', []).filter(r => r.name !== d.name || r.sub !== d.sub)].slice(0, 6));
+  if(OPT.recents && !d.fav) store.set('recent', [d, ...storedList('recent').filter(r => r.name !== d.name || r.sub !== d.sub)].slice(0, 6));
   pin.setLngLat([d.lon, d.lat]).addTo(map);
   $('dName').textContent = d.name; $('dSub').textContent = d.sub || '';
   $('fDur').textContent = $('fDist').textContent = $('fEta').textContent = '–';
@@ -642,7 +690,7 @@ function pickRoute(i, fit){
   setRouteLine(R.coords); setAltLines();
   $('fDur').textContent = fmtDur(R.time); $('fDist').textContent = fmtDist(R.total); $('fEta').textContent = fmtClock(R.time);
   const box = $('routeOpts'); box.hidden = S.routes.length < 2;
-  box.innerHTML = S.routes.map((r, k) => `<button role="radio" data-r="${k}" aria-checked="${k === i}">${fmtDur(r.time)} · ${fmtDist(r.total)}</button>`).join('');
+  html(box, S.routes.map((r, k) => `<button role="radio" data-r="${k}" aria-checked="${k === i}">${fmtDur(r.time)} · ${fmtDist(r.total)}</button>`).join(''));
   if(fit){
     const b = new maplibregl.LngLatBounds(R.coords[0], R.coords[0]);
     S.routes.forEach(r => r.coords.forEach(c => b.extend(c)));
@@ -656,8 +704,8 @@ $('routeOpts').addEventListener('click', e => { const b = e.target.closest('butt
 // Zwischenziele: Liste in der Routenübersicht und nummerierte Marker
 let viaMarkers = [];
 function renderVia(){
-  $('viaList').innerHTML = S.via.map((v, i) => `<li class="row2"><button data-i="${i}" disabled><b>${i + 1}. ${esc(v.name)}</b><small>Zwischenziel</small></button>` +
-    (S.nav ? '' : `<button class="del" data-via="${i}" aria-label="Zwischenziel entfernen">✕</button>`) + '</li>').join('');
+  html($('viaList'), S.via.map((v, i) => `<li class="row2"><button data-i="${i}" disabled><b>${i + 1}. ${esc(v.name)}</b><small>Zwischenziel</small></button>` +
+    (S.nav ? '' : `<button class="del" data-via="${i}" aria-label="Zwischenziel entfernen">✕</button>`) + '</li>').join(''));
   viaMarkers.forEach(m => m.remove()); viaMarkers = [];
   if(!map) return;
   S.via.forEach((v, i) => {
@@ -753,9 +801,9 @@ function guide(){
   if(OPT.limits && !foot && along - LIMITS.at > 30000) loadLimits(along);   // alle 30 km die nächsten 40 km
   showLimit(along);
 
-  if(S.manShown !== m){ S.manShown = m; $('manIcon').innerHTML = manSvg(m); $('manText').textContent = m.text;
+  if(S.manShown !== m){ S.manShown = m; html($('manIcon'), manSvg(m)); $('manText').textContent = m.text;
     if(APP && APP.navUpdate) APP.navUpdate('Ankunft ' + fmtClock(remT), m.text);
-    const nx = R.man[k+1]; $('manNext').hidden = !nx || R.cum[nx.begin] - R.cum[m.begin] > 400; if(nx){ $('nextIcon').innerHTML = manSvg(nx); $('nextText').textContent = nx.text; } }
+    const nx = R.man[k+1]; $('manNext').hidden = !nx || R.cum[nx.begin] - R.cum[m.begin] > 400; if(nx){ html($('nextIcon'), manSvg(nx)); $('nextText').textContent = nx.text; } }
   $('manDist').textContent = fmtDist(dTo);
   $('nEta').textContent = fmtClock(remT); $('nDur').textContent = fmtDur(remT); $('nDist').textContent = fmtDist(rest);
 
@@ -833,10 +881,10 @@ async function loadTraffic(){
   const found = []; let ok = 0;
   await Promise.all(R.roads.slice(0, 8).flatMap(road => TKINDS.map(async ([kind, label]) => {
     try{
-      const res = await fetch(`${CFG.traffic}/${road}/services/${kind}`, {cache:'no-store'});
+      const res = await api(`${CFG.traffic}/${road}/services/${kind}`, {local:true, max:4e6});
       if(!res.ok) return;
       ok++;
-      const list = res.status === 204 ? [] : ((await res.json())[kind] || []);
+      const list = Array.isArray(res.json[kind]) ? res.json[kind].slice(0, 2000) : [];
       for(const it of list){
         if(!it || it.future === true || it.future === 'true') continue;
         const lat = parseFloat(it.coordinate && it.coordinate.lat), lon = parseFloat(it.coordinate && it.coordinate.long);
@@ -855,7 +903,7 @@ async function loadTraffic(){
   const seen = new Set();
   TRAFFIC.items = found.filter(t => !seen.has(t.key) && seen.add(t.key)).sort((a, b) => a.along - b.along).slice(0, 80);
   for(const t of TRAFFIC.items){
-    const el = document.createElement('div'); el.className = 'tm ' + t.kind; el.innerHTML = iconSvg(t.kind === 'closure' ? 'closure' : 'warning'); el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
+    const el = document.createElement('div'); el.className = 'tm ' + t.kind; html(el, iconSvg(t.kind === 'closure' ? 'closure' : 'warning')); el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
     el.addEventListener('click', e => { e.stopPropagation(); showTraffic(t); });
     TRAFFIC.markers.push(new maplibregl.Marker({element:el}).setLngLat([t.lon, t.lat]).addTo(map));
   }
@@ -887,9 +935,9 @@ syncTravel();
 async function loadElevation(R){
   if(!R || R.travel === 'auto'){ if(R === S.route) renderEle(null); return; }
   try{
-    const res = await fetch(CFG.routing + '/height', {method:'POST', body:JSON.stringify({range:true, shape_format:'polyline6', encoded_polyline:R.shape,
+    const res = await api(CFG.routing + '/height', {method:'POST', max:4e6, body:JSON.stringify({range:true, shape_format:'polyline6', encoded_polyline:R.shape,
       resample_distance:Math.max(30, Math.round(R.total/400))})});
-    const pts = ((await res.json()).range_height || []).filter(p => Array.isArray(p) && isFinite(p[0]) && p[1] != null && isFinite(p[1])).map(p => [+p[0], +p[1]]);
+    const pts = (Array.isArray(res.json.range_height) ? res.json.range_height.slice(0, 5000) : []).filter(p => Array.isArray(p) && isFinite(p[0]) && p[1] != null && isFinite(p[1])).map(p => [+p[0], +p[1]]);
     if(pts.length < 2) throw new Error('leer');
     let up = 0, down = 0, ref = pts[0][1], min = ref, max = ref;
     for(const p of pts){   // 3 m Schwelle gegen Rauschen in den Höhendaten
@@ -904,10 +952,10 @@ async function loadElevation(R){
 }
 function renderEle(e, tried){
   const box = $('eleBox');
-  if(!e){ box.hidden = !tried; $('eleSvg').innerHTML = ''; $('eleText').textContent = tried ? 'Höhendaten sind für diese Route nicht verfügbar.' : ''; return; }
+  if(!e){ box.hidden = !tried; html($('eleSvg'), ''); $('eleText').textContent = tried ? 'Höhendaten sind für diese Route nicht verfügbar.' : ''; return; }
   const W = 300, H = 56, L = e.pts[e.pts.length-1][0] || 1, span = Math.max(20, e.max - e.min);
   const xy = e.pts.map(p => (p[0]/L*W).toFixed(1) + ',' + (H - 4 - (p[1] - e.min)/span*(H - 8)).toFixed(1));
-  $('eleSvg').innerHTML = `<path class="ea" d="M0,${H} L${xy.join(' L')} L${W},${H} Z"/><path class="el" d="M${xy.join(' L')}"/>`;
+  html($('eleSvg'), `<path class="ea" d="M0,${H} L${xy.join(' L')} L${W},${H} Z"/><path class="el" d="M${xy.join(' L')}"/>`);
   $('eleText').textContent = `↑ ${Math.round(e.up)} m   ↓ ${Math.round(e.down)} m   ·   ${Math.round(e.min)} bis ${Math.round(e.max)} m Höhe`;
   box.hidden = false;
 }
@@ -938,9 +986,9 @@ async function loadStops(along){
     if(!pts.length) return;
     const a = `(around:350,${pts.join(',')})`;
     const q = `[out:json][timeout:20];(nwr[amenity=fuel]${a};nwr[amenity=charging_station]${a};nwr[highway~"^(services|rest_area)$"]${a};);out tags center 150;`;
-    const res = await fetch(CFG.overpass, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
+    const res = await api(CFG.overpass, {method:'POST', timeout:25000, max:4e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
     if(!res.ok) throw new Error('status');
-    const els = (await res.json()).elements || [];
+    const els = Array.isArray(res.json.elements) ? res.json.elements.slice(0, 400) : [];
     if(R !== S.route || !S.nav) return;
     const seen = new Set(), found = [];
     for(const el of els){
@@ -958,7 +1006,7 @@ async function loadStops(along){
     STOPS.markers.forEach(m => m.remove()); STOPS.markers = [];
     STOPS.items = found.sort((x, y) => x.along - y.along).slice(0, 60); STOPS.failed = false;
     for(const t of STOPS.items){
-      const el = document.createElement('div'); el.className = 'tm stop'; el.innerHTML = iconSvg(STOP_KINDS[t.kind][1]); el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
+      const el = document.createElement('div'); el.className = 'tm stop'; html(el, iconSvg(STOP_KINDS[t.kind][1])); el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
       el.addEventListener('click', e => { e.stopPropagation(); showStop(t); });
       STOPS.markers.push(new maplibregl.Marker({element:el}).setLngLat([t.lon, t.lat]).addTo(map));
     }
@@ -972,12 +1020,12 @@ function showStop(t){
   $('tinfo').hidden = false;
 }
 function renderStops(){
-  const ul = $('stopList'), note = $('stopsNote'); $('stopsOn').hidden = OPT.stops; ul.innerHTML = '';
+  const ul = $('stopList'), note = $('stopsNote'); $('stopsOn').hidden = OPT.stops; html(ul, '');
   if(!OPT.stops){ note.textContent = 'Zeigt Tankstellen, Raststätten, Rastplätze und Ladestationen voraus. Dafür wird der Verlauf der nächsten 80 km deiner Route an einen weiteren Dienst (Overpass) gesendet.'; return; }
   const ahead = STOPS.items.filter(t => t.along > S.along + 100);
   note.textContent = STOPS.busy ? 'Wird geladen …' : STOPS.failed ? 'Die Stopps sind gerade nicht abrufbar.' : ahead.length ? 'Die Seite der Straße ist nicht bekannt.' : 'Auf den nächsten 80 km wurde nichts gefunden.';
   STOPS.shownList = ahead.slice(0, 25);
-  ul.innerHTML = STOPS.shownList.map((t, i) => `<li><button data-i="${i}"><b>${esc(t.name)}</b><small>${esc(t.label)} · in ${fmtDist(t.along - S.along)}</small></button></li>`).join('');
+  html(ul, STOPS.shownList.map((t, i) => `<li><button data-i="${i}"><b>${esc(t.name)}</b><small>${esc(t.label)} · in ${fmtDist(t.along - S.along)}</small></button></li>`).join(''));
 }
 $('barMain').onclick = () => { const open = $('barMore').hidden; $('barMore').hidden = !open; $('barMain').setAttribute('aria-expanded', open); };
 $('stopsBtn').onclick = () => { $('barMore').hidden = true; $('barMain').setAttribute('aria-expanded', 'false'); $('tinfo').hidden = true; renderStops(); $('stops').hidden = false; };
@@ -1008,15 +1056,17 @@ async function loadLimits(along){
     const i0 = Math.max(0, S.snapIdx); let i1 = i0;
     while(i1 < R.coords.length - 1 && R.cum[i1] < along + 40000) i1++;
     if(i1 - i0 < 1) return;
-    const res = await fetch(CFG.routing + '/trace_attributes', {method:'POST', body:JSON.stringify({encoded_polyline:encode6(R.coords.slice(i0, i1 + 1)),
+    const res = await api(CFG.routing + '/trace_attributes', {method:'POST', max:8e6, timeout:20000, body:JSON.stringify({encoded_polyline:encode6(R.coords.slice(i0, i1 + 1)),
       shape_format:'polyline6', costing:'auto', shape_match:'walk_or_snap', units:'kilometers',
       filters:{attributes:['edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'], action:'include'}})});
     if(!res.ok) throw new Error('status');
-    const j = await res.json();
+    const j = res.json;
     if(R !== S.route || !S.nav) return;
-    const shape = j.shape ? decode6(j.shape) : R.coords.slice(i0, i1 + 1), segs = [];
+    const shape = (typeof j.shape === 'string' && j.shape.length < 4e6) ? decode6(j.shape).filter(c => okLon(c[0]) && okLat(c[1])) : R.coords.slice(i0, i1 + 1), segs = [];
     const pos = k => { const c = shape[Math.max(0, Math.min(shape.length - 1, k | 0))]; const s = snap(R, {lat:c[1], lon:c[0]}, i0, Math.min(R.coords.length - 2, i1)); return R.cum[s.i] + s.t*(R.cum[s.i+1] - R.cum[s.i]); };
-    for(const e of (j.edges || [])){
+    if(!shape.length) throw new Error('leer');
+    for(const e of (Array.isArray(j.edges) ? j.edges.slice(0, 20000) : [])){
+      if(!e || typeof e !== 'object') continue;
       const v = e.speed_limit === 'unlimited' ? -1 : parseInt(e.speed_limit, 10);
       if(!isFinite(v) || v === 0 || v >= 255 || e.begin_shape_index == null || e.end_shape_index == null) continue;
       const a = pos(e.begin_shape_index), b = pos(e.end_shape_index);
@@ -1044,7 +1094,7 @@ function openSave(p){
 function saved(text){ $('savePanel').hidden = true; S.saving = null; renderPlaces(); toast(text, 1800); }
 function saveFav(k){
   const p = S.saving; if(!p) return;
-  const fav = store.get('fav', {}); fav[k] = {name:p.name, sub:p.sub, lat:p.lat, lon:p.lon, fav:true}; store.set('fav', fav);
+  const fav = storedFav(); fav[k] = {name:p.name, sub:p.sub, lat:p.lat, lon:p.lon, fav:true}; store.set('fav', fav);
   saved((k === 'home' ? 'Zuhause' : 'Arbeit') + ' gespeichert');
 }
 $('saveBtn').onclick = () => openSave(S.dest);
@@ -1056,7 +1106,7 @@ $('savePark').onclick = () => { const p = S.saving; if(!p) return; store.set('pa
 $('saveList').onclick = () => {
   const p = S.saving; if(!p) return;
   const name = ($('saveName').value.trim() || p.name).slice(0, 60);
-  const rest = store.get('places', []).filter(x => dist(x, p) > 15);   // derselbe Punkt wird ersetzt, nicht doppelt gespeichert
+  const rest = storedList('places').filter(x => dist(x, p) > 15);   // derselbe Punkt wird ersetzt, nicht doppelt gespeichert
   store.set('places', [{name, sub:(p.name === name || p.name === 'Markierter Ort') ? p.sub : [p.name, p.sub].filter(Boolean).join(', '), lat:p.lat, lon:p.lon}, ...rest].slice(0, 60));
   saved('„' + name + '“ gespeichert');
 };
@@ -1064,15 +1114,15 @@ let placeMarkers = [];
 function renderPlaces(){
   if(!map) return;
   placeMarkers.forEach(m => m.remove()); placeMarkers = [];
-  const fav = store.get('fav', {}), all = [];
+  const fav = storedFav(), all = [];
   if(fav.home) all.push({...fav.home, label:'Zuhause', icon:'home'});
   if(fav.work) all.push({...fav.work, label:'Arbeit', icon:'work'});
-  store.get('places', []).forEach(p => all.push({...p, label:p.name, icon:'star'}));
-  const parked = store.get('parked', null);
+  storedList('places').forEach(p => all.push({...p, label:p.name, icon:'star'}));
+  const parked = storedPark();
   if(parked) all.push({lat:parked.lat, lon:parked.lon, label:'Geparktes Auto', sub:'Abgestellt ' + ago(parked.t), icon:'parking', park:true});
   for(const p of all){
     if(!isFinite(p.lat) || !isFinite(p.lon)) continue;
-    const el = document.createElement('div'); el.className = 'pm'; el.innerHTML = iconSvg(p.icon); el.setAttribute('role', 'button'); el.setAttribute('aria-label', p.label);
+    const el = document.createElement('div'); el.className = 'pm'; html(el, iconSvg(p.icon)); el.setAttribute('role', 'button'); el.setAttribute('aria-label', p.label);
     el.addEventListener('click', e => { e.stopPropagation(); if(p.park && !S.nav && !S.addVia){ S.travel = 'foot'; store.set('travel', 'foot'); } if(!S.nav) openPick({lat:p.lat, lng:p.lon}, {name:p.label, sub:p.sub || p.name, stay:true}); });
     placeMarkers.push(new maplibregl.Marker({element:el}).setLngLat([p.lon, p.lat]).addTo(map));
   }
@@ -1085,6 +1135,11 @@ function syncSettings(){
   $('oDynamic').hidden = !PAL;
   $('oFs').setAttribute('aria-checked', !!document.fullscreenElement);
   $('uOver').value = CFG.overpass; $('uDem').value = CFG.dem; $('uDay').value = CFG.styleDay; $('uNight').value = CFG.styleNight; $('uRoute').value = CFG.routing; $('uPhoton').value = CFG.photon;
+  if(APP && APP.blockedHosts){
+    const b = hostList(APP.blockedHosts());
+    $('blockedBox').hidden = !b.length;
+    $('blockedText').textContent = 'Die App hat Verbindungen zu Servern blockiert, die nicht freigegeben sind: ' + b.join(', ') + '. Wenn die Karte oder ein Dienst deshalb nicht lädt, kannst du sie freigeben.';
+  }
   if(APP){
     const st = APP.ttsStatus();
     $('ttsBox').hidden = false;
@@ -1130,10 +1185,19 @@ $('uSave').onclick = async () => {
   const v = {styleDay:$('uDay').value.trim(), styleNight:$('uNight').value.trim(), routing:$('uRoute').value.trim(), photon:$('uPhoton').value.trim(), overpass:$('uOver').value.trim(), dem:$('uDem').value.trim()};
   for(const k in v) if(!okUrl(v[k])){ toast('Bitte nur vollständige https-Adressen eintragen.'); return; }
   store.set('servers', v); loadCfg(); nightOk = null; syncSettings();
+  if(APP && APP.requestHosts){   // eigene Server brauchen in der App eine Freigabe im Systemdialog
+    const known = hostList(APP.allowedHosts()), want = [];
+    for(const k in v){ try{ const h = new URL(v[k].replace(/[{}]/g, '')).hostname; if(!known.includes(h) && !want.includes(h)) want.push(h); }catch(e){} }
+    if(want.length) APP.requestHosts(JSON.stringify(want));
+  }
   if(map) map.setStyle(await styleFor(S.theme));
   toast('Dienste gespeichert', 2000);
 };
-$('uReset').onclick = async () => { store.set('servers', {}); loadCfg(); nightOk = null; syncSettings(); if(map) map.setStyle(await styleFor(S.theme)); toast('Standard-Dienste aktiv', 2000); };
+$('uReset').onclick = async () => { if(APP && APP.resetHosts) APP.resetHosts(); store.set('servers', {}); loadCfg(); nightOk = null; syncSettings(); if(map) map.setStyle(await styleFor(S.theme)); toast('Standard-Dienste aktiv', 2000); };
+function hostList(json){ try{ const a = JSON.parse(json); return Array.isArray(a) ? a.filter(h => typeof h === 'string').slice(0, 40) : []; }catch(e){ return []; } }
+$('blockedAllow').onclick = () => { if(APP && APP.requestHosts) APP.requestHosts(JSON.stringify(hostList(APP.blockedHosts()).slice(0, 10))); };
+// Nach einer Freigabe im Systemdialog: Karte neu laden
+window.navHostsChanged = async () => { syncSettings(); nightOk = null; if(map) map.setStyle(await styleFor(S.theme)); };
 $('ttsOpen').onclick = () => { if(APP) APP.openTtsSettings(); };
 
 /* ---------- Ziele aus anderen Apps (geo:-Links) und Zurück-Taste ---------- */
@@ -1152,7 +1216,7 @@ window.navOpenUri = function(uri){
   if(q){
     if(S.route) clearRoute();
     $('q').value = q.slice(0, 200); $('qClear').hidden = false; S.lastSearched = null;
-    $('results').innerHTML = '<li class="cap">Aus anderer App übernommen. „Suchen“ startet die Suche</li>'; $('qSearch').hidden = false; return;
+    html($('results'), '<li class="cap">Aus anderer App übernommen. „Suchen“ startet die Suche</li>'); $('qSearch').hidden = false; return;
   }
   if(isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)){
     openPick({lat, lng: lon}, {name: label.slice(0, 80) || 'Geteilter Ort'});
