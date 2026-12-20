@@ -19,7 +19,7 @@ const CFG = {gpsBridge:'gps', traffic:'autobahn', simFactor:3};   // traffic: We
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({mapLook:true, limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const OPT = Object.assign({northUp:false, mapLook:true, limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 
@@ -332,7 +332,10 @@ function camera(p, hd){
   if(!S.follow) return;
   if(S.nav){
     const v = S.speed, z = S.travel === 'foot' ? 18 : v < 8 ? 17.2 : v < 17 ? 16.6 : v < 28 ? 15.8 : 15.2;
-    map.easeTo({center:[p.lon,p.lat], bearing:hd, pitch:58, zoom:z, duration:1000, easing:t => t, padding:{top:Math.round(map.getContainer().clientHeight*.38), bottom:0, left:0, right:0}});
+    // Fahrtrichtung oben und geneigt, oder Norden oben und flach
+    const north = OPT.northUp, h = map.getContainer().clientHeight;
+    map.easeTo({center:[p.lon,p.lat], bearing:north ? 0 : hd, pitch:north ? 0 : 58, zoom:north ? z - 0.6 : z, duration:1000, easing:t => t,
+      padding:{top:Math.round(h*(north ? .12 : .38)), bottom:0, left:0, right:0}});
   }else{
     map.easeTo({center:[p.lon,p.lat], duration:900, easing:t => t});
   }
@@ -1152,6 +1155,49 @@ function showLimit(along){
   $('speed').classList.toggle('over', !!v && S.speed*3.6 > v + 3);
 }
 
+/* ---------- Kartenausrichtung und Fahrmodus ---------- */
+function syncCompass(){
+  html($('compassBtn'), OPT.northUp
+    ? '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.5 15.5v-7l5 7v-7"/></svg>'
+    : '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l3 8-3-1.8-3 1.8z"/></svg>');
+}
+syncCompass();
+$('compassBtn').onclick = () => {
+  OPT.northUp = !OPT.northUp; store.set('opt', OPT); syncCompass();
+  toast(OPT.northUp ? 'Norden oben' : 'Fahrtrichtung oben', 1500);
+  S.follow = true; $('locate').classList.add('on'); if(S.nav && S.pos) camera(shown || S.pos, shown ? shown.hd : S.heading);
+};
+// Fahrmodus: feste Leiste unten mit Uhrzeit, Musiksteuerung und Schnellzielen
+const CAR = {timer:null};
+function syncCar(){
+  const fav = storedFav(), d = new Date();
+  $('carClock').textContent = d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
+  html($('carHome'), iconSvg((fav.home && fav.home.icon) || 'home') + '<span>Zuhause</span>');
+  html($('carWork'), iconSvg((fav.work && fav.work.icon) || 'work') + '<span>Arbeit</span>');
+  $('carHome').classList.toggle('unset', !fav.home); $('carWork').classList.toggle('unset', !fav.work);
+  const media = !!(APP && APP.mediaKey); $('carMedia').hidden = !media;
+  if(media) html($('carPlay'), '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (APP.musicActive() ? 'M8 6v12M16 6v12' : 'M8 5.5v13l11-6.5z') + '"/></svg>');
+}
+function setCar(on){
+  document.body.classList.toggle('car', on); $('carbar').hidden = !on; store.set('car', on);
+  clearInterval(CAR.timer); if(on){ syncCar(); CAR.timer = setInterval(syncCar, 3000); }
+  if(map) setTimeout(() => map.resize(), 50);
+}
+function carGo(k){
+  const fav = storedFav();
+  if(S.nav){ toast('Erst die laufende Zielführung beenden.'); return; }
+  if(!fav[k]){ toast((k === 'home' ? 'Zuhause' : 'Arbeit') + ' ist noch nicht gespeichert. Ziel wählen und „Ort speichern“ tippen.', 5000); return; }
+  closeSearch(); if(S.route) clearRoute();
+  if(S.travel === 'foot'){ S.travel = 'auto'; store.set('travel', 'auto'); }
+  chooseDest({...fav[k], name:k === 'home' ? 'Zuhause' : 'Arbeit', sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', ')});
+}
+$('carHome').onclick = () => carGo('home');
+$('carWork').onclick = () => carGo('work');
+$('carExit').onclick = () => setCar(false);
+$('carStart').onclick = () => { $('settings').hidden = true; setCar(true); };
+$('carMedia').addEventListener('click', e => { const b = e.target.closest('button'); if(b && APP && APP.mediaKey){ APP.mediaKey(b.dataset.m); setTimeout(syncCar, 400); } });
+if(store.get('car', false)) setCar(true);
+
 /* ---------- Favoriten ---------- *//* ---------- Favoriten ---------- */
 // Gespeicherte Orte: Zuhause, Arbeit und eine freie Liste. Alles bleibt auf dem Gerät.
 function openSave(p){
@@ -1160,7 +1206,7 @@ function openSave(p){
   $('saveName').value = p.name === 'Markierter Ort' ? '' : p.name; $('saveName').placeholder = p.name;
   $('savePanel').hidden = false;
 }
-function saved(text){ $('savePanel').hidden = true; S.saving = null; renderPlaces(); toast(text, 1800); }
+function saved(text){ $('savePanel').hidden = true; S.saving = null; renderPlaces(); if(document.body.classList.contains('car')) syncCar(); toast(text, 1800); }
 function saveFav(k){
   const p = S.saving; if(!p) return;
   const fav = storedFav(), old = fav[k] || {};
@@ -1301,6 +1347,7 @@ document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   if(k === 'mapLook' && map) styleFor(S.theme).then(st => map.setStyle(st));
   if(k === 'zoomBtns') applyZoomBtns();
   if(k === 'speedo') showSpeed();
+  if(k === 'northUp'){ syncCompass(); if(S.nav && S.pos && S.follow) camera(shown || S.pos, shown ? shown.hd : S.heading); }
   if(k === 'limits'){ if(OPT.limits && S.nav) loadLimits(S.along); else clearLimits(); }
   if(k === 'stops'){ if(OPT.stops && S.nav) loadStops(S.along); else clearStops(); }
   if(k === 'dynamic'){

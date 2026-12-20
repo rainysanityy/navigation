@@ -35,6 +35,8 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
   kein Autofill, keine Statistik, kein Safe Browsing über fremde Dienste, Eingaben unter fremden Overlays werden ignoriert.
 - **Brücke zur Oberfläche** (`NavNative`): wenige Methoden, alle Eingaben werden in Länge und Form begrenzt; nichts davon
   liest Dateien oder startet fremde Apps mit Daten der Seite.
+- **Musiksteuerung im Fahrmodus**: sendet nur Medientasten (zurück, Wiedergabe/Pause, weiter) wie eine Kopfhörertaste.
+  Die App liest weder Titel noch Benachrichtigungen und braucht dafür keine Berechtigung.
 - **Netz**: kein Klartext, nur Zertifikatsstellen des Systems.
 - **Overlays**: Ab Android 12 blendet das System fremde Overlays über der App aus.
 - **Alles löschen**: „Alle Daten der App löschen“ entfernt nach Rückfrage im Systemdialog sämtliche App-Daten.

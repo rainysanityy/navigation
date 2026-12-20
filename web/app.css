@@ -453,3 +453,28 @@ body.nav #tools button span{display:none}
 .pcolors{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 .pcolors button{width:36px;height:36px;border-radius:50%;border:3px solid transparent;background:var(--tertiary)}
 .pcolors button[aria-pressed="true"]{border-color:var(--text);scale:1.1}
+
+/* ================= Kartenausrichtung und Fahrmodus ================= */
+#compassBtn{display:none}
+body.nav #compassBtn{display:grid}
+/* Im Fahrmodus endet die gesamte Oberfläche über der Leiste; alles rückt von selbst nach oben */
+body.car{position:relative;height:calc(100% - 88px)}
+#carbar{position:fixed;left:0;right:0;bottom:0;height:88px;z-index:9;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 14px;
+  background:var(--bg);border-top:1px solid var(--line)}
+#carClock{font:700 30px/1 var(--display);font-variant-numeric:tabular-nums;min-width:74px}
+.cgroup{display:flex;align-items:center;gap:8px}
+#carbar button{display:grid;place-items:center;align-content:center;width:64px;height:64px;border-radius:50%;background:var(--container);color:var(--on-container)}
+#carbar button:active{scale:.9;border-radius:20px}
+#carbar button .ic{width:28px;height:28px}
+#carbar button span{font-size:11px;font-weight:600;line-height:1;margin-top:2px}
+#carbar #carHome,#carbar #carWork{width:74px;border-radius:24px}
+#carbar button.unset{opacity:.5}
+#carbar #carPlay{background:var(--accent);color:var(--on-accent);width:70px;height:70px}
+#carbar #carExit{width:48px;height:48px;background:transparent;color:var(--muted)}
+#carStart{width:100%;margin-top:6px}
+@media (max-width:520px){
+  #carClock{display:none}
+  #carbar{padding:0 10px;gap:6px} .cgroup{gap:6px}
+  #carbar button{width:56px;height:56px} #carbar #carPlay{width:60px;height:60px}
+  #carbar #carHome,#carbar #carWork{width:62px} #carbar #carExit{width:40px;height:40px}
+}

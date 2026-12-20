@@ -25,6 +25,7 @@ import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -567,6 +568,22 @@ public class MainActivity extends Activity implements LocationListener {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             });
+        }
+
+        /** Steuert die gerade laufende Musik-App wie eine Taste am Kopfhörer. Liest nichts aus, braucht keine Berechtigung. */
+        @JavascriptInterface
+        public void mediaKey(String which) {
+            int code = "prev".equals(which) ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                    : "next".equals(which) ? KeyEvent.KEYCODE_MEDIA_NEXT
+                    : "toggle".equals(which) ? KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE : 0;
+            if (code == 0) return;
+            audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+            audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+        }
+
+        @JavascriptInterface
+        public boolean musicActive() {
+            return audio.isMusicActive();
         }
 
         @JavascriptInterface
