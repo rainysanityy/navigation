@@ -167,7 +167,9 @@ public class MainActivity extends Activity implements LocationListener {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         // Gerätemodell und Android-Version aus der Kennung nehmen, die an Karten-, Such- und Routing-Server geht
-        s.setUserAgentString(WebSettings.getDefaultUserAgent(this).replaceAll("\\(Linux;[^)]*\\)", "(Linux; Android 10; K)"));
+        // Ohne Gerätemodell, dafür mit dem Namen der App: einige Dienste (Overpass) lehnen Abfragen ohne erkennbare Herkunft ab
+        s.setUserAgentString(WebSettings.getDefaultUserAgent(this).replaceAll("\\(Linux;[^)]*\\)", "(Linux; Android 10; K)")
+                + " Navigation (+https://github.com/rainysanityy/navigation)");
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);

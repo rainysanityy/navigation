@@ -41,14 +41,14 @@ async function api(url, o){
   if(o.signal) o.signal.addEventListener('abort', () => ctl.abort());
   try{
     const res = await fetch(url, {method:o.method || 'GET', body:o.body, headers:o.headers, signal:ctl.signal,
-      credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store', mode:o.local ? 'same-origin' : 'cors'});
+      credentials:'omit', referrerPolicy:o.ref ? 'origin' : 'no-referrer', cache:'no-store', mode:o.local ? 'same-origin' : 'cors'});
     if(o.raw) return res;
     const max = o.max || 8e6;
     if((+res.headers.get('content-length') || 0) > max) throw new Error('Antwort zu groß');
     const text = await res.text();
     if(text.length > max) throw new Error('Antwort zu groß');
     let json = null;
-    if(text){ try{ json = JSON.parse(text); }catch(e){ throw new Error('Unerwartete Antwort'); } }
+    if(text){ try{ json = JSON.parse(text); }catch(e){ if(res.ok) throw new Error('Unerwartete Antwort'); } }   // Fehlerseiten sind oft kein JSON: dann zählt der Status
     return {ok:res.ok, status:res.status, json:(json && typeof json === 'object') ? json : {}};
   }finally{ clearTimeout(timer); }
 }
@@ -701,7 +701,7 @@ async function openPick(ll, ext){
 }
 
 /* ---------- Details zu einem Ort (Öffnungszeiten, Adresse, Ausstattung): nur auf Wunsch, über Overpass ---------- */
-const POIINFO = {cache:new Map()};
+const POIINFO = {cache:new Map(), until:0};
 const YESNO = {yes:'ja', no:'nein', limited:'eingeschränkt', only:'ausschließlich', designated:'ja', customers:'nur für Kunden', private:'privat', permissive:'geduldet', wlan:'WLAN', free:'kostenlos'};
 const yn = v => own(YESNO, v) || clip(v, 60).replace(/_/g, ' ');
 const FUELS = {diesel:'Diesel', octane_95:'Super 95', octane_98:'Super 98', octane_100:'Super 100', e10:'E10', e85:'E85', lpg:'Autogas', cng:'Erdgas', adblue:'AdBlue', HGV_diesel:'Lkw-Diesel', h2:'Wasserstoff'};
@@ -767,13 +767,16 @@ function showPoiInfo(place){
     box.append(dl);
   };
   if(POIINFO.cache.has(key)) return draw(POIINFO.cache.get(key));
+  // Der Dienst sperrt Apps, die nach einer Ablehnung sofort wieder anfragen: 30 Sekunden Pause
+  const wait = Math.ceil((POIINFO.until - Date.now())/1000);
+  if(wait > 0) return note(`Der Dienst ist gerade ausgelastet. Bitte in ${wait} Sekunden erneut versuchen.`, 'Erneut versuchen', () => showPoiInfo(place));
   note('Details werden geladen …');
   (async () => {
     try{
       const a = `(around:35,${place.lat.toFixed(5)},${place.lon.toFixed(5)})`;
       const q = `[out:json][timeout:10];nwr${a}[~"^(amenity|shop|tourism|leisure|office|craft|healthcare|highway|railway|historic|man_made)$"~"."];out tags center 25;`;
-      const res = await api(CFG.overpass, {method:'POST', timeout:14000, max:1e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
-      if(!res.ok) throw new Error('status');
+      const res = await api(CFG.overpass, {method:'POST', ref:true, timeout:14000, max:1e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
+      if(!res.ok){ if(res.status === 429 || res.status === 406 || res.status >= 500) POIINFO.until = Date.now() + 30000; throw new Error('Antwort ' + res.status); }
       const els = (Array.isArray(res.json.elements) ? res.json.elements.slice(0, 25) : []).filter(e => e && e.tags && typeof e.tags === 'object');
       const want = place.name.toLowerCase(); let best = null, bestD = 1e9;
       for(const e of els){
@@ -787,7 +790,10 @@ function showPoiInfo(place){
       const facts = best && (bestD < 0 || bestD < 12) ? poiFacts(best.tags) : [];
       if(POIINFO.cache.size > 60) POIINFO.cache.clear();
       POIINFO.cache.set(key, facts); draw(facts);
-    }catch(e){ if(S.pick === place) note('Details konnten nicht geladen werden.', 'Erneut versuchen', () => showPoiInfo(place)); }
+    }catch(e){
+      const why = /^Antwort \d{3}$/.test(e && e.message) ? e.message : (e && e.name === 'AbortError') ? 'keine Antwort in 14 Sekunden' : !navigator.onLine ? 'keine Internetverbindung' : 'Dienst nicht erreichbar';
+      if(S.pick === place) note(`Details konnten nicht geladen werden (${why}).`, 'Erneut versuchen', () => showPoiInfo(place));
+    }
   })();
 }
 $('pickX').onclick = () => { $('pick').hidden = true; pin.remove(); };
@@ -1187,7 +1193,7 @@ async function loadStops(along){
     if(!pts.length) return;
     const a = `(around:350,${pts.join(',')})`;
     const q = `[out:json][timeout:20];(nwr[amenity=fuel]${a};nwr[amenity=charging_station]${a};nwr[highway~"^(services|rest_area)$"]${a};);out tags center 150;`;
-    const res = await api(CFG.overpass, {method:'POST', timeout:25000, max:4e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
+    const res = await api(CFG.overpass, {method:'POST', ref:true, timeout:25000, max:4e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
     if(!res.ok) throw new Error('status');
     const els = Array.isArray(res.json.elements) ? res.json.elements.slice(0, 400) : [];
     if(R !== S.route || !S.nav) return;
