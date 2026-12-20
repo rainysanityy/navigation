@@ -22,6 +22,8 @@ public class NavService extends Service {
     static final String CHANNEL = "nav";
     static final String ACTION_STOP = "io.github.rainysanityy.navigation.STOP";
     static final int ID = 1;
+    /** Zufallswert je App-Start: nur die eigene Benachrichtigung kann „Beenden“ auslösen, keine fremde App. */
+    static final String TOKEN = java.util.UUID.randomUUID().toString();
 
     private PowerManager.WakeLock wake;
 
@@ -37,7 +39,7 @@ public class NavService extends Service {
         PendingIntent open = PendingIntent.getActivity(c, 0,
                 new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
         PendingIntent stop = PendingIntent.getActivity(c, 1,
-                new Intent(c, MainActivity.class).setAction(ACTION_STOP).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
+                new Intent(c, MainActivity.class).setAction(ACTION_STOP).putExtra("token", TOKEN).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
         return new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_nav)
                 .setContentTitle(title)

@@ -6,6 +6,7 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
 - `web/` – die Oberfläche (`navi.html`, `app.js`, `app.css`) samt Kartenbibliothek und Schriften in `vendor/`
 - `web/maptheme.js` – eigene Kartenoptik: färbt den Stil von OpenFreeMap für Tag und Nacht um (in den Einstellungen abschaltbar)
 - `web/server.py` – Server für einen Mini-PC mit USB-GPS-Maus (gpsd): `python3 web/server.py`
+  (eigene Karten- oder Routing-Server zusätzlich mit `--allow-host NAME` freigeben)
 - `app/` – Android-App, die `web/` im Vollbild zeigt, mit GPS und Sprachausgabe des Geräts
 - `demo/index.html` – Demo mit erfundenem Stadtplan, läuft ohne Internet-Dienste
 

@@ -19,7 +19,12 @@ const CFG = {gpsBridge:'gps', traffic:'autobahn', simFactor:3};   // traffic: We
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({northUp:false, mapLook:true, limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+// Nachschlagen nur über eigene Schlüssel einer Tabelle (keine geerbten wie "constructor")
+const own = (table, k) => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(table, k)) ? table[k] : undefined;
+const OPT_DEFAULTS = Object.freeze({northUp:false, mapLook:true, limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false});
+// Nur bekannte Schalter mit echten Ja/Nein-Werten übernehmen
+const OPT = {};
+{ const saved = store.get('opt', null); for(const k of Object.keys(OPT_DEFAULTS)) OPT[k] = (saved && typeof saved === 'object' && typeof own(saved, k) === 'boolean') ? saved[k] : OPT_DEFAULTS[k]; }
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 
@@ -166,8 +171,8 @@ function manSvg(m){
 /* ---------- Zustand ---------- */
 const S = {
   pos:null, heading:0, speed:0, dest:null, route:null, nav:false, follow:true, sim:null,
-  voice: store.get('voice', true), kbd: store.get('kbd', false),
-  fixAt:0, manual:false, via:[], addVia:false, routes:[], routeIdx:0, altGeo:null, mode: store.get('mode', 'auto'), theme:'dark', travel: store.get('travel', 'auto'), along:0, resume:null, snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
+  voice: store.get('voice', true) !== false, kbd: store.get('kbd', false) === true,
+  fixAt:0, manual:false, via:[], addVia:false, routes:[], routeIdx:0, altGeo:null, mode: ['auto', 'light', 'dark'].includes(store.get('mode', 'auto')) ? store.get('mode', 'auto') : 'auto', theme:'dark', travel: ['auto', 'offroad', 'foot'].includes(store.get('travel', 'auto')) ? store.get('travel', 'auto') : 'auto', along:0, resume:null, snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
 };
 
 /* ---------- Erscheinungsbild: folgt dem System, Farben auf Wunsch aus der Material-You-Palette ---------- */
@@ -284,7 +289,8 @@ function setRouteLine(coords){ const s = map && map.getSource('route'); if(s) s.
 
 async function initMap(){
   if(!window.maplibregl){ toast('Die Kartenbibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.', 60000); return; }
-  const last = store.get('view', {c:[10.45,51.16], z:5.3});
+  let last = store.get('view', null);
+  if(!last || !Array.isArray(last.c) || !okLon(last.c[0]) || !okLat(last.c[1]) || typeof last.z !== 'number' || !(last.z >= 0 && last.z <= 22)) last = {c:[10.45, 51.16], z:5.3};
   map = new maplibregl.Map({container:'map', style: await styleFor(S.theme), center:last.c, zoom:last.z, attributionControl:false, maxPitch:65});
   map.on('style.load', () => { addRelief(); addRouteLayers(); addPoiLayers(); });
   map.on('dragstart', () => {
@@ -515,8 +521,8 @@ const POI_DE = {fuel:'Tankstelle', charging_station:'Ladestation', parking:'Park
 function poiSource(){ try{ const s = map.getStyle().sources; return Object.keys(s).find(k => s[k].type === 'vector'); }catch(e){ return null; } }
 function poiPlace(f){
   const p = f.properties || {}, c = f.geometry.coordinates;
-  const label = POI_DE[p.subclass] || POI_DE[p.class] || String(p.subclass || p.class || 'Ort').replace(/_/g, ' ').slice(0, 40);
-  return {name:String(p.name || p['name:latin'] || label).slice(0, 120), sub:label, lat:c[1], lon:c[0]};
+  const label = own(POI_DE, p.subclass) || own(POI_DE, p.class) || (clip(p.subclass, 40) || clip(p.class, 40) || 'Ort').replace(/_/g, ' ');
+  return {name:clip(p.name, 120) || clip(p['name:latin'], 120) || label, sub:label, lat:c[1], lon:c[0]};
 }
 function poiAt(pt){
   try{
@@ -553,13 +559,13 @@ const ICONS = {
   warning:'M12 4.5 3.5 19.5h17zM12 10.5v4.5M12 17.4h.01',
   closure:'M6 12h12'
 };
-const iconSvg = k => ICONS[k] ? `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>` : '';
+const iconSvg = k => own(ICONS, k) ? `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${own(ICONS, k)}"/></svg>` : '';
 function poiImage(color, key){
   const c = document.createElement('canvas'); c.width = c.height = 44;
   const x = c.getContext('2d'), small = key === 'other';
   x.beginPath(); x.arc(22, 22, small ? 9 : 19, 0, 7); x.fillStyle = color; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
-  if(ICONS[key]){
-    x.translate(10, 10); x.lineWidth = 2.3; x.lineCap = 'round'; x.lineJoin = 'round'; x.stroke(new Path2D(ICONS[key]));
+  if(own(ICONS, key)){
+    x.translate(10, 10); x.lineWidth = 2.3; x.lineCap = 'round'; x.lineJoin = 'round'; x.stroke(new Path2D(own(ICONS, key)));
   }else if(!small){
     x.fillStyle = '#fff'; x.font = '700 15px Barlow, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('WC', 22, 23);
   }
@@ -1196,7 +1202,7 @@ $('carWork').onclick = () => carGo('work');
 $('carExit').onclick = () => setCar(false);
 $('carStart').onclick = () => { $('settings').hidden = true; setCar(true); };
 $('carMedia').addEventListener('click', e => { const b = e.target.closest('button'); if(b && APP && APP.mediaKey){ APP.mediaKey(b.dataset.m); setTimeout(syncCar, 400); } });
-if(store.get('car', false)) setCar(true);
+if(store.get('car', false) === true) setCar(true);
 
 /* ---------- Favoriten ---------- *//* ---------- Favoriten ---------- */
 // Gespeicherte Orte: Zuhause, Arbeit und eine freie Liste. Alles bleibt auf dem Gerät.
@@ -1395,7 +1401,7 @@ window.navLockChanged = () => syncSettings();
 function hostList(json){ try{ const a = JSON.parse(json); return Array.isArray(a) ? a.filter(h => typeof h === 'string').slice(0, 40) : []; }catch(e){ return []; } }
 $('blockedAllow').onclick = () => { if(APP && APP.requestHosts) APP.requestHosts(JSON.stringify(hostList(APP.blockedHosts()).slice(0, 10))); };
 // Nach einer Freigabe im Systemdialog: Karte neu laden
-window.navHostsChanged = async () => { syncSettings(); nightOk = null; if(map) map.setStyle(await styleFor(S.theme)); };
+window.navHostsChanged = () => { location.reload(); };
 $('ttsOpen').onclick = () => { if(APP) APP.openTtsSettings(); };
 
 /* ---------- Ziele aus anderen Apps (geo:-Links) und Zurück-Taste ---------- */

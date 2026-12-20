@@ -75,6 +75,8 @@ public class MainActivity extends Activity implements LocationListener {
     /** Server, die die Oberfläche ohne Rückfrage erreichen darf. Weitere nur nach Bestätigung in einem Systemdialog. */
     private static final String[] DEFAULT_HOSTS = {"tiles.openfreemap.org", "photon.komoot.io", "valhalla1.openstreetmap.de",
             "overpass-api.de", "s3.amazonaws.com"};
+    /** Einzige Adressen, die ein Link in der Oberfläche im Browser öffnen darf (Quellenangaben). */
+    private static final Set<String> LINK_HOSTS = new HashSet<>(Arrays.asList("www.openstreetmap.org", "openfreemap.org", "openmaptiles.org"));
     private static final Pattern HOSTNAME = Pattern.compile("^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$");
     private final Set<String> allowedHosts = ConcurrentHashMap.newKeySet();
     private final Set<String> blockedHosts = ConcurrentHashMap.newKeySet();
@@ -187,6 +189,7 @@ public class MainActivity extends Activity implements LocationListener {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent != null && NavService.ACTION_STOP.equals(intent.getAction())) {
+            if (!NavService.TOKEN.equals(intent.getStringExtra("token"))) return;   // nicht von der eigenen Benachrichtigung
             if (pageReady) web.evaluateJavascript("window.navEnd&&navEnd()", null);
             return;
         }
@@ -462,6 +465,16 @@ public class MainActivity extends Activity implements LocationListener {
 
     /* ---------- Oberfläche aus der App ausliefern ---------- */
 
+    /**
+     * Zweite Verbindungsregel neben der in navi.html: nennt die freigegebenen Server einzeln. Der Browser erzwingt sie für
+     * jede Art von Verbindung (auch WebSocket und Bilder), die an der Prüfung in shouldInterceptRequest vorbeiginge.
+     */
+    private String connectionPolicy() {
+        StringBuilder src = new StringBuilder();
+        for (String h : allowedHosts) src.append(" https://").append(h);
+        return "connect-src 'self'" + src + "; img-src 'self' data: blob:" + src + "; webrtc 'block'";
+    }
+
     private static String mime(String name) {
         if (name.endsWith(".html")) return "text/html";
         if (name.endsWith(".js")) return "text/javascript";
@@ -492,7 +505,9 @@ public class MainActivity extends Activity implements LocationListener {
             if (!path.contains("..") && !path.contains("//")) {
                 String name = path.substring(1);
                 try {
-                    return new WebResourceResponse(mime(name), "utf-8", 200, "OK", headers(), getAssets().open(name));
+                    Map<String, String> h = headers();
+                    if (name.endsWith(".html")) h.put("Content-Security-Policy", connectionPolicy());
+                    return new WebResourceResponse(mime(name), "utf-8", 200, "OK", h, getAssets().open(name));
                 } catch (Exception ignored) {
                 }
             }
@@ -504,8 +519,9 @@ public class MainActivity extends Activity implements LocationListener {
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             if (HOST.equals(request.getUrl().getHost())) return false;
             // Fremde Links (z. B. Kartenquellen) im Browser öffnen, nie in der App
-            String scheme = request.getUrl().getScheme();
-            if ("https".equals(scheme)) {
+            // Nur die festen Quellenangaben; sonst könnte eingeschleuster Code Daten über eine Browser-Adresse hinaustragen
+            Uri link = request.getUrl();
+            if ("https".equals(link.getScheme()) && LINK_HOSTS.contains(link.getHost()) && link.getQuery() == null && request.hasGesture()) {
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
                 } catch (Exception ignored) {
@@ -661,7 +677,7 @@ public class MainActivity extends Activity implements LocationListener {
                             Set<String> extra = new HashSet<>(allowedHosts);
                             extra.removeAll(Arrays.asList(DEFAULT_HOSTS));
                             getPreferences(MODE_PRIVATE).edit().putStringSet("hosts", extra).apply();
-                            if (pageReady) web.evaluateJavascript("window.navHostsChanged&&navHostsChanged()", null);
+                            web.reload();   // die Verbindungsregel der Seite wird beim Laden festgelegt
                         })
                         .show();
             });

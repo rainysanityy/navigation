@@ -19,6 +19,8 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
   fremder Code darf nur den Karten-Worker starten (Regel `default` in `tt.js`). Text aus Diensten läuft immer durch `esc()`
   oder wird als reiner Text gesetzt.
 - **Ein Netzwerkzugang** (`api()`): ohne Cookies und Referrer, mit Zeitlimit und Größengrenze, nur JSON.
+- **Gespeicherte Einstellungen** werden beim Start wie fremde Daten geprüft: nur bekannte Schalter mit Ja/Nein-Werten,
+  nur bekannte Modi, nur gültige Koordinaten. Tabellen werden nur über eigene Schlüssel gelesen.
 - **Prüfung fremder Daten**: Routen (`buildRoute`), Suchtreffer (`placeFrom`), Stopps, Meldungen, Höhen und Tempolimits werden
   auf Typ, Wertebereich und Menge geprüft, Texte gekürzt. Gespeicherte Orte werden beim Lesen genauso geprüft.
 - **Bekannte Lücken**: Der Workflow „Bibliotheken prüfen“ gleicht die mitgelieferten Versionen wöchentlich mit
@@ -29,8 +31,15 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
 
 ### Android-App (`app/`)
 
-- **Server-Freigabeliste in der App**: Die Webansicht erreicht nur die Standard-Server. Weitere Server gibt allein der Nutzer
-  in einem Dialog des Systems frei, nicht die Oberfläche. Blockierte Verbindungen stehen in den Einstellungen.
+- **Server-Freigabeliste in der App**, an zwei Stellen durchgesetzt: Die App verwirft Anfragen an nicht freigegebene
+  Server (`shouldInterceptRequest`), und sie liefert die Seite mit einer Content-Security-Policy aus, die die
+  freigegebenen Server einzeln nennt. Die zweite Stelle ist nötig, weil WebSockets und ähnliche Verbindungen an der
+  ersten vorbeigehen. Weitere Server gibt allein der Nutzer in einem Dialog des Systems frei; danach lädt die Seite neu.
+- **Stillgelegte Netzwerkwege**: WebSocket, WebRTC, EventSource, WebTransport und `sendBeacon` sind im Dokument entfernt
+  (`tt.js`); die App nutzt nur `fetch()`.
+- **Links nach außen**: Nur die drei Quellenangaben (OpenStreetMap, OpenFreeMap, OpenMapTiles) öffnen den Browser, und nur
+  nach einem Tipp. So lässt sich nichts über eine Browser-Adresse hinaustragen.
+- **Benachrichtigung**: „Beenden“ trägt einen Zufallswert je App-Start; andere Apps können die Zielführung nicht beenden.
 - **Webansicht ohne Geräterechte**: kein Datei-, Inhalts-, Standort-, Kamera- oder Mikrofonzugriff, keine neuen Fenster,
   kein Autofill, keine Statistik, kein Safe Browsing über fremde Dienste, Eingaben unter fremden Overlays werden ignoriert.
 - **Brücke zur Oberfläche** (`NavNative`): wenige Methoden, alle Eingaben werden in Länge und Form begrenzt; nichts davon
@@ -53,6 +62,8 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
 
 ### Mini-PC (`web/server.py`)
 
+- Sendet dieselbe Verbindungsregel mit fester Serverliste; eigene Server brauchen `--allow-host NAME` beim Start.
+  Der Proxy zur Autobahn-Schnittstelle folgt keinen Weiterleitungen.
 - Lauscht nur auf `localhost`, prüft den Host-Header, liefert nur die Dateien der Oberfläche aus und leitet
   ausschließlich drei feste Listen der Autobahn-Schnittstelle weiter.
 
@@ -69,5 +80,5 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
 - Die APK ist ohne hinterlegten Schlüssel bei jedem Build anders signiert; die Herkunft lässt sich dann nur über die
   Prüfsumme im Release prüfen.
 - Gespeicherte Orte liegen unverschlüsselt im privaten Speicher der App; es schützt die Geräteverschlüsselung.
-- In der Web-Version auf dem Mini-PC gibt es keine Server-Freigabeliste; dort begrenzt nur die Content-Security-Policy.
+- In der Web-Version kann eingeschleuster Code die Seite auf eine fremde Adresse umleiten; die Android-App verhindert das.
 - Die Dienste sehen weiterhin IP-Adresse, Kartenausschnitte, Suchbegriffe sowie Start und Ziel.

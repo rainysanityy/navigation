@@ -6,6 +6,7 @@ unter /gps weiter. Nur Python-Standardbibliothek.
 
   python3 server.py          # nur auf diesem Gerät erreichbar: http://localhost:8080
   python3 server.py --lan    # auch für andere Geräte im Netz (der Standort ist dann dort abrufbar)
+  python3 server.py --allow-host karten.example.org   # eigenen Server zusätzlich erlauben (mehrfach möglich)
   chromium --kiosk --app=http://localhost:8080
 """
 import json
@@ -21,6 +22,21 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 PORT = 8080
 GPSD = ("127.0.0.1", 2947)
 LAN = "--lan" in sys.argv
+# Server, die die Oberfläche erreichen darf. Eigene Server zusätzlich mit --allow-host NAME freigeben.
+HOSTS = ["tiles.openfreemap.org", "photon.komoot.io", "valhalla1.openstreetmap.de", "overpass-api.de", "s3.amazonaws.com"]
+for i, arg in enumerate(sys.argv):
+    if arg == "--allow-host" and i + 1 < len(sys.argv) and re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", sys.argv[i + 1]):
+        HOSTS.append(sys.argv[i + 1])
+SOURCES = " ".join("https://" + h for h in HOSTS)
+CSP = f"connect-src 'self' {SOURCES}; img-src 'self' data: blob: {SOURCES}; webrtc 'block'"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
 AUTOBAHN = re.compile(r"^/autobahn/(A\d{1,3})/services/(warning|closure|roadworks)$")
 fix = {}  # letzte bekannte Position
 
@@ -53,6 +69,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CSP)   # ergänzt die Regel in navi.html um die feste Serverliste
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
@@ -79,7 +96,7 @@ class Handler(SimpleHTTPRequestHandler):
             url = f"https://verkehr.autobahn.de/o/autobahn/{m.group(1)}/services/{m.group(2)}"
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "Navigation", "Accept": "application/json"})
-                with urllib.request.urlopen(req, timeout=8) as r:
+                with OPENER.open(req, timeout=8) as r:
                     body = r.read(4_000_000)
             except Exception:
                 self.send_error(502)
