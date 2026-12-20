@@ -23,7 +23,7 @@ PORT = 8080
 GPSD = ("127.0.0.1", 2947)
 LAN = "--lan" in sys.argv
 # Server, die die Oberfläche erreichen darf. Eigene Server zusätzlich mit --allow-host NAME freigeben.
-HOSTS = ["tiles.openfreemap.org", "photon.komoot.io", "valhalla1.openstreetmap.de", "overpass-api.de", "s3.amazonaws.com"]
+HOSTS = ["tiles.openfreemap.org", "photon.komoot.io", "valhalla1.openstreetmap.de", "overpass-api.de", "nominatim.openstreetmap.org", "s3.amazonaws.com"]
 for i, arg in enumerate(sys.argv):
     if arg == "--allow-host" and i + 1 < len(sys.argv) and re.fullmatch(r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?", sys.argv[i + 1]):
         HOSTS.append(sys.argv[i + 1])

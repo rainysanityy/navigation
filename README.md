@@ -19,6 +19,8 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
   Schnellsuche „in der Nähe“ lösen keine zusätzliche Anfrage aus.
 - Stopps an der Route (Tankstellen, Rastplätze, Ladestationen) sind standardmäßig aus. Eingeschaltet geht der Verlauf
   der nächsten 80 km an den Overpass-Dienst (`overpass-api.de`, in den Einstellungen änderbar).
+  Details zu Orten (nur wenn eingeschaltet) kommen ebenfalls von Overpass; fällt er aus, von der Ortssuche von
+  OpenStreetMap (`nominatim.openstreetmap.org`). Gesendet wird die Position des angetippten Ortes.
 - Das Höhenprofil für „Gelände“ und „Zu Fuß“ kommt vom ohnehin genutzten Routing-Dienst.
 - Das Geländerelief ist standardmäßig aus. Eingeschaltet lädt die Karte Höhenkacheln (AWS Terrain Tiles auf Amazon S3,
   in den Einstellungen änderbar); der Betreiber sieht IP-Adresse und Kartenausschnitte.

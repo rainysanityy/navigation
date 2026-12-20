@@ -73,7 +73,7 @@ public class MainActivity extends Activity implements LocationListener {
     private static final Pattern AUTOBAHN = Pattern.compile("^/autobahn/(A\\d{1,3})/services/(warning|closure|roadworks)$");
 
     /** Server, die die Oberfläche ohne Rückfrage erreichen darf. Weitere nur nach Bestätigung in einem Systemdialog. */
-    private static final String[] DEFAULT_HOSTS = {"tiles.openfreemap.org", "photon.komoot.io", "valhalla1.openstreetmap.de",
+    private static final String[] DEFAULT_HOSTS = {"tiles.openfreemap.org", "photon.komoot.io", "nominatim.openstreetmap.org", "valhalla1.openstreetmap.de",
             "overpass-api.de", "s3.amazonaws.com"};
     /** Einzige Adressen, die ein Link in der Oberfläche im Browser öffnen darf (Quellenangaben). */
     private static final Set<String> LINK_HOSTS = new HashSet<>(Arrays.asList("www.openstreetmap.org", "openfreemap.org", "openmaptiles.org"));

@@ -702,6 +702,7 @@ async function openPick(ll, ext){
 
 /* ---------- Details zu einem Ort (Öffnungszeiten, Adresse, Ausstattung): nur auf Wunsch, über Overpass ---------- */
 const POIINFO = {cache:new Map(), until:0};
+const NOMINATIM = 'https://nominatim.openstreetmap.org';   // nur als Ersatz für Ortsdetails, wenn Overpass ausfällt
 const YESNO = {yes:'ja', no:'nein', limited:'eingeschränkt', only:'ausschließlich', designated:'ja', customers:'nur für Kunden', private:'privat', permissive:'geduldet', wlan:'WLAN', free:'kostenlos'};
 const yn = v => own(YESNO, v) || clip(v, 60).replace(/_/g, ' ');
 const FUELS = {diesel:'Diesel', octane_95:'Super 95', octane_98:'Super 98', octane_100:'Super 100', e10:'E10', e85:'E85', lpg:'Autogas', cng:'Erdgas', adblue:'AdBlue', HGV_diesel:'Lkw-Diesel', h2:'Wasserstoff'};
@@ -754,7 +755,7 @@ function showPoiInfo(place){
   const note = (text, btn, fn) => { box.textContent = ''; const p = document.createElement('p'); p.textContent = text; box.append(p);
     if(btn){ const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = btn; b.onclick = fn; box.append(b); } };
   if(!OPT.poiInfo){
-    note('', 'Details laden', () => note('Öffnungszeiten, Adresse und Ausstattung kommen von einem weiteren Dienst (Overpass). Dabei wird die Position des angetippten Ortes dorthin gesendet.',
+    note('', 'Details laden', () => note('Öffnungszeiten, Adresse und Ausstattung kommen von einem weiteren Dienst (Overpass, bei Ausfall die Ortssuche von OpenStreetMap). Dabei wird die Position des angetippten Ortes dorthin gesendet.',
       'Einschalten und laden', () => { OPT.poiInfo = true; store.set('opt', OPT); syncSettings(); showPoiInfo(place); }));
     return;
   }
@@ -767,42 +768,55 @@ function showPoiInfo(place){
     box.append(dl);
   };
   if(POIINFO.cache.has(key)) return draw(POIINFO.cache.get(key));
-  // Der Dienst sperrt Apps, die nach einer Ablehnung sofort wieder anfragen: 30 Sekunden Pause
-  const wait = Math.ceil((POIINFO.until - Date.now())/1000);
-  if(wait > 0) return note(`Der Dienst ist gerade ausgelastet. Bitte in ${wait} Sekunden erneut versuchen.`, 'Erneut versuchen', () => showPoiInfo(place));
   note('Details werden geladen …');
-  (async () => {
-    try{
-      const a = `(around:35,${place.lat.toFixed(5)},${place.lon.toFixed(5)})`;
-      const q = `[out:json][timeout:10];nwr${a}[~"^(amenity|shop|tourism|leisure|office|craft|healthcare|highway|railway|historic|man_made)$"~"."];out tags center 25;`;
-      const res = await api(CFG.overpass, {method:'POST', ref:true, timeout:14000, max:1e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
-      if(!res.ok){
-        if(res.status === 429 || res.status === 406 || res.status >= 500){
-          POIINFO.until = Date.now() + 30000;
-          // Einmal von selbst nachfassen, sobald die Pause um ist und der Ort noch offen ist
-          if(!place.retried){ place.retried = true; setTimeout(() => { if(S.pick === place && !$('pick').hidden) showPoiInfo(place); }, 30500); }
-        }
-        throw new Error('Antwort ' + res.status);
-      }
-      const els = (Array.isArray(res.json.elements) ? res.json.elements.slice(0, 25) : []).filter(e => e && e.tags && typeof e.tags === 'object');
-      const want = place.name.toLowerCase(); let best = null, bestD = 1e9;
-      for(const e of els){
-        const lat = parseFloat(e.lat != null ? e.lat : e.center && e.center.lat), lon = parseFloat(e.lon != null ? e.lon : e.center && e.center.lon);
-        if(!okLat(lat) || !okLon(lon)) continue;
-        const same = clip(e.tags.name, 120).toLowerCase() === want;
-        const d = Math.hypot((lat - place.lat)*111320, (lon - place.lon)*111320*Math.cos(place.lat*Math.PI/180)) - (same ? 1000 : 0);
-        if(d < bestD){ bestD = d; best = e; }
-      }
-      // Ohne passenden Namen nur übernehmen, wenn das Objekt praktisch an derselben Stelle liegt
-      const facts = best && (bestD < 0 || bestD < 12) ? poiFacts(best.tags) : [];
-      if(POIINFO.cache.size > 60) POIINFO.cache.clear();
-      POIINFO.cache.set(key, facts); draw(facts);
-    }catch(e){
-      const busy = /^Antwort (429|5\d\d)$/.test(e && e.message);
-      if(busy && S.pick === place) return note(`Der Dienst ist gerade überlastet (${e.message}).${place.retried && POIINFO.until > Date.now() ? ' Die App versucht es in 30 Sekunden noch einmal.' : ''}`, 'Erneut versuchen', () => showPoiInfo(place));
-      const why = /^Antwort \d{3}$/.test(e && e.message) ? e.message : (e && e.name === 'AbortError') ? 'keine Antwort in 14 Sekunden' : !navigator.onLine ? 'keine Internetverbindung' : 'Dienst nicht erreichbar';
-      if(S.pick === place) note(`Details konnten nicht geladen werden (${why}).`, 'Erneut versuchen', () => showPoiInfo(place));
+  const near = (lat, lon) => Math.hypot((lat - place.lat)*111320, (lon - place.lon)*111320*Math.cos(place.lat*Math.PI/180));
+  const want = place.name.toLowerCase();
+  // Erster Weg: Overpass
+  const viaOverpass = async () => {
+    const a = `(around:35,${place.lat.toFixed(5)},${place.lon.toFixed(5)})`;
+    const q = `[out:json][timeout:10];nwr${a}[~"^(amenity|shop|tourism|leisure|office|craft|healthcare|highway|railway|historic|man_made)$"~"."];out tags center 25;`;
+    const res = await api(CFG.overpass, {ref:true, timeout:14000, max:1e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q), method:'POST'});
+    if(!res.ok){
+      if(res.status === 429 || res.status === 406 || res.status >= 500) POIINFO.until = Date.now() + 30000;   // Betreiber verlangt eine Pause
+      throw new Error('Antwort ' + res.status);
     }
+    const els = (Array.isArray(res.json.elements) ? res.json.elements.slice(0, 25) : []).filter(e => e && e.tags && typeof e.tags === 'object');
+    let best = null, bestD = 1e9;
+    for(const e of els){
+      const lat = parseFloat(e.lat != null ? e.lat : e.center && e.center.lat), lon = parseFloat(e.lon != null ? e.lon : e.center && e.center.lon);
+      if(!okLat(lat) || !okLon(lon)) continue;
+      const d = near(lat, lon) - (clip(e.tags.name, 120).toLowerCase() === want ? 1000 : 0);
+      if(d < bestD){ bestD = d; best = e; }
+    }
+    // Ohne passenden Namen nur übernehmen, wenn das Objekt praktisch an derselben Stelle liegt
+    return best && bestD < 12 ? poiFacts(best.tags) : [];
+  };
+  // Ersatz, wenn Overpass nicht antwortet: die Ortssuche von OpenStreetMap selbst (Nominatim)
+  const viaOsm = async () => {
+    const res = await api(`${NOMINATIM}/reverse?format=jsonv2&lat=${place.lat.toFixed(5)}&lon=${place.lon.toFixed(5)}&zoom=18&layer=poi&extratags=1&addressdetails=1&accept-language=de`, {ref:true, timeout:12000, max:3e5});
+    if(!res.ok) throw new Error('Antwort ' + res.status);
+    const j = res.json, lat = parseFloat(j.lat), lon = parseFloat(j.lon);
+    if(!okLat(lat) || !okLon(lon)) return [];
+    if(clip(j.name, 120).toLowerCase() !== want && near(lat, lon) > 12) return [];
+    const ad = (j.address && typeof j.address === 'object') ? j.address : {}, t = {};
+    if(j.extratags && typeof j.extratags === 'object') for(const k of Object.keys(j.extratags).slice(0, 80)) if(typeof j.extratags[k] === 'string') t[k] = j.extratags[k];
+    t.name = clip(j.name, 120); t['addr:street'] = clip(ad.road, 80); t['addr:housenumber'] = clip(ad.house_number, 12); t['addr:postcode'] = clip(ad.postcode, 12);
+    t['addr:city'] = clip(ad.city || ad.town || ad.village || ad.municipality, 60);
+    return poiFacts(t);
+  };
+  (async () => {
+    let facts = null, why = '';
+    if(POIINFO.until <= Date.now()){ try{ facts = await viaOverpass(); }catch(e){ why = e && e.message; } }
+    if(facts === null){
+      try{ facts = await viaOsm(); }
+      catch(e){
+        const m = e && e.message, text = /^Antwort \d{3}$/.test(m) ? m : (e && e.name === 'AbortError') ? 'keine Antwort' : !navigator.onLine ? 'keine Internetverbindung' : 'Dienst nicht erreichbar';
+        if(S.pick === place) note(`Details konnten nicht geladen werden (${text}).`, 'Erneut versuchen', () => showPoiInfo(place));
+        return;
+      }
+    }
+    if(POIINFO.cache.size > 60) POIINFO.cache.clear();
+    POIINFO.cache.set(key, facts); draw(facts);
   })();
 }
 $('pickX').onclick = () => { $('pick').hidden = true; pin.remove(); };
