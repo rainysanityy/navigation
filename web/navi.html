@@ -43,6 +43,7 @@
   <h2 id="pickName">Markierter Ort</h2><p id="pickSub"></p>
   <div class="row mt">
     <button class="btn pri" id="pickGo">Route hierhin</button>
+    <button class="btn" id="pickSave">Speichern</button>
     <button class="btn" id="pickHere">Standort hier setzen</button>
     <button class="btn" id="pickX" aria-label="Schließen">✕</button>
   </div>
@@ -71,8 +72,7 @@
     <button class="btn" id="sheetX" aria-label="Route verwerfen">✕</button>
   </div>
   <div class="row mt">
-    <button class="btn sm" id="saveHome">Als Zuhause merken</button>
-    <button class="btn sm" id="saveWork">Als Arbeit merken</button>
+    <button class="btn sm" id="saveBtn">Ort speichern</button>
     <button class="btn sm" id="demoBtn">Demo-Fahrt</button>
   </div>
 </section>
@@ -102,6 +102,18 @@
   <p id="stopsNote"></p>
   <ul id="stopList" class="plist"></ul>
   <div class="row mt"><button class="btn pri" id="stopsOn" hidden>Einschalten</button><button class="btn" id="stopsX">Schließen</button></div>
+</section>
+
+<section id="savePanel" class="panel dock" hidden>
+  <h2>Ort speichern</h2>
+  <label for="saveName">Name</label>
+  <input id="saveName" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+  <div class="row mt">
+    <button class="btn sm pri" id="saveList">Speichern</button>
+    <button class="btn sm" id="saveHome">Als Zuhause</button>
+    <button class="btn sm" id="saveWork">Als Arbeit</button>
+    <button class="btn sm" id="saveX">Abbrechen</button>
+  </div>
 </section>
 
 <section id="settings" class="panel" hidden aria-label="Einstellungen">
@@ -134,7 +146,7 @@
     <button class="sw" role="switch" data-o="typeahead"><span>Suchvorschläge beim Tippen<small>Sendet jede Eingabe an den Suchdienst. Aus: Suche erst mit Enter oder Lupe.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="bias"><span>Ergebnisse in meiner Nähe bevorzugen<small>Sendet deinen Standort auf etwa 10 km gerundet mit.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="recents"><span>Letzte Ziele merken<small>Bleibt auf diesem Gerät.</small></span><i></i></button>
-    <button class="btn sm mt" id="wipe">Verlauf und Favoriten löschen</button>
+    <button class="btn sm mt" id="wipe">Verlauf und gespeicherte Orte löschen</button>
     <p class="info">Karte, Suche und Route kommen von den Diensten unten. Deren Betreiber sehen deine IP-Adresse, die geladenen Kartenausschnitte, deine Suchbegriffe sowie Start und Ziel jeder Route. Sonst verlässt nichts das Gerät: kein Konto, keine Statistik, keine Werbung.</p>
 
     <h3>Karte und Lizenzen</h3>

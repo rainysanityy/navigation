@@ -25,7 +25,7 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
 - Kartenbibliothek (MapLibre GL JS) und Schriften (Barlow) liegen im Paket, es wird nichts von CDNs geladen.
 - Eine Content-Security-Policy erlaubt nur eigene Skripte; Verbindungen nur über https.
 - Suchvorschläge beim Tippen sind standardmäßig aus, der Standort wird der Suche nur auf etwa 10 km gerundet mitgegeben.
-- Verlauf und Favoriten bleiben auf dem Gerät und lassen sich in den Einstellungen löschen.
+- Verlauf, Zuhause/Arbeit und gespeicherte Orte bleiben auf dem Gerät und lassen sich in den Einstellungen löschen.
 - Android: kein Backup der App-Daten, kein Klartextverkehr, Webansicht ohne Datei- und Standortzugriff,
   optionaler Schutz vor Screenshots. `server.py` lauscht nur auf localhost (`--lan` öffnet es fürs Netz).
 

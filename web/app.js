@@ -315,12 +315,15 @@ function renderResults(list, cap){
     list.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`).join('');
 }
 function showRecents(){
-  const fav = store.get('fav', {}), favs = ['home', 'work'].filter(k => fav[k]).map(k => ({...fav[k], name:(k === 'home' ? 'Zuhause' : 'Arbeit'), sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', ')}));
-  const rec = OPT.recents ? store.get('recent', []) : [], list = [...favs, ...rec], ul = $('results'); ul._items = list;
+  const fav = store.get('fav', {}), places = store.get('places', []);
+  const favs = ['home', 'work'].filter(k => fav[k]).map(k => ({...fav[k], name:(k === 'home' ? 'Zuhause' : 'Arbeit'), sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', '), del:'f:' + k}));
+  const saved = places.map((p, i) => ({...p, fav:true, del:'p:' + i}));
+  const rec = OPT.recents ? store.get('recent', []) : [], list = [...favs, ...saved, ...rec], ul = $('results'); ul._items = list;
   const chips = '<li class="chips">' + CATS.map(c => `<button data-cat="${c[0]}">${iconSvg(c[0])}${c[1]}</button>`).join('') + '</li>';
-  const row = (r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`;
-  ul.innerHTML = chips + (favs.length ? '<li class="cap">Favoriten</li>' + favs.map(row).join('') : '') +
-    (rec.length ? '<li class="cap">Zuletzt</li>' + rec.map((r, i) => row(r, i + favs.length)).join('') : '');
+  const row = (r, i) => `<li${r.del ? ' class="row2"' : ''}><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button>` +
+    (r.del ? `<button class="del" data-del="${r.del}" aria-label="${esc(r.name)} entfernen">✕</button>` : '') + '</li>';
+  const part = (cap, items, off) => items.length ? `<li class="cap">${cap}</li>` + items.map((r, i) => row(r, i + off)).join('') : '';
+  ul.innerHTML = chips + part('Favoriten', favs, 0) + part('Gespeichert', saved, favs.length) + part('Zuletzt', rec, favs.length + saved.length);
 }
 async function doSearch(q){
   if(searchAbort) searchAbort.abort();
@@ -358,6 +361,12 @@ $('qClear').onclick = () => { $('q').value = ''; onQuery(); $('q').focus(); };
 $('results').addEventListener('click', e => {
   const b = e.target.closest('button'); if(!b) return;
   if(b.dataset.cat){ nearby(b.dataset.cat); return; }
+  if(b.dataset.del){
+    const [kind, key] = b.dataset.del.split(':');
+    if(kind === 'f'){ const fav = store.get('fav', {}); delete fav[key]; store.set('fav', fav); }
+    else { const pl = store.get('places', []); pl.splice(+key, 1); store.set('places', pl); }
+    showRecents(); renderPlaces(); return;
+  }
   if(b.dataset.more){ $('q').value = b.dataset.more; $('qClear').hidden = false; doSearch(b.dataset.more); return; }
   const d0 = $('results')._items[+b.dataset.i]; if(!d0) return; const d = d0.base || d0; $('q').value = d.name; $('qClear').hidden = false; closeSearch(); chooseDest(d);
 });
@@ -406,6 +415,9 @@ const ICONS = {
   atm:'M17 6.8a6.3 6.3 0 1 0 0 10.4M5 10.5h8M5 13.5h7',
   hotel:'M3.5 18.5v-13M3.5 14.5h17v4M20.5 14.5v-2a3 3 0 0 0-3-3H11v5M7.2 11.3h.01',
   rest:'M5 10h14M8.5 10l-3 9M15.5 10l3 9M4 14.5h16',
+  star:'M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z',
+  home:'M4 11l8-7 8 7M6.5 9.5V20h11V9.5M10 20v-5.5h4V20',
+  work:'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16',
   warning:'M12 4.5 3.5 19.5h17zM12 10.5v4.5M12 17.4h.01',
   closure:'M6 12h12'
 };
@@ -880,13 +892,46 @@ async function divert(p){
 }
 
 /* ---------- Favoriten ---------- */
-function saveFav(k){
-  if(!S.dest) return;
-  const fav = store.get('fav', {}); fav[k] = {name:S.dest.name, sub:S.dest.sub, lat:S.dest.lat, lon:S.dest.lon, fav:true}; store.set('fav', fav);
-  toast((k === 'home' ? 'Zuhause' : 'Arbeit') + ' gespeichert', 1800);
+// Gespeicherte Orte: Zuhause, Arbeit und eine freie Liste. Alles bleibt auf dem Gerät.
+function openSave(p){
+  if(!p) return;
+  S.saving = {name:p.name, sub:p.sub || '', lat:p.lat, lon:p.lon};
+  $('saveName').value = p.name === 'Markierter Ort' ? '' : p.name; $('saveName').placeholder = p.name;
+  $('savePanel').hidden = false;
 }
+function saved(text){ $('savePanel').hidden = true; S.saving = null; renderPlaces(); toast(text, 1800); }
+function saveFav(k){
+  const p = S.saving; if(!p) return;
+  const fav = store.get('fav', {}); fav[k] = {name:p.name, sub:p.sub, lat:p.lat, lon:p.lon, fav:true}; store.set('fav', fav);
+  saved((k === 'home' ? 'Zuhause' : 'Arbeit') + ' gespeichert');
+}
+$('saveBtn').onclick = () => openSave(S.dest);
+$('pickSave').onclick = () => openSave(S.pick);
 $('saveHome').onclick = () => saveFav('home');
 $('saveWork').onclick = () => saveFav('work');
+$('saveX').onclick = () => { $('savePanel').hidden = true; };
+$('saveList').onclick = () => {
+  const p = S.saving; if(!p) return;
+  const name = ($('saveName').value.trim() || p.name).slice(0, 60);
+  const rest = store.get('places', []).filter(x => dist(x, p) > 15);   // derselbe Punkt wird ersetzt, nicht doppelt gespeichert
+  store.set('places', [{name, sub:(p.name === name || p.name === 'Markierter Ort') ? p.sub : [p.name, p.sub].filter(Boolean).join(', '), lat:p.lat, lon:p.lon}, ...rest].slice(0, 60));
+  saved('„' + name + '“ gespeichert');
+};
+let placeMarkers = [];
+function renderPlaces(){
+  if(!map) return;
+  placeMarkers.forEach(m => m.remove()); placeMarkers = [];
+  const fav = store.get('fav', {}), all = [];
+  if(fav.home) all.push({...fav.home, label:'Zuhause', icon:'home'});
+  if(fav.work) all.push({...fav.work, label:'Arbeit', icon:'work'});
+  store.get('places', []).forEach(p => all.push({...p, label:p.name, icon:'star'}));
+  for(const p of all){
+    if(!isFinite(p.lat) || !isFinite(p.lon)) continue;
+    const el = document.createElement('div'); el.className = 'pm'; el.innerHTML = iconSvg(p.icon); el.setAttribute('role', 'button'); el.setAttribute('aria-label', p.label);
+    el.addEventListener('click', e => { e.stopPropagation(); if(!S.nav) openPick({lat:p.lat, lng:p.lon}, {name:p.label, sub:p.sub || p.name, stay:true}); });
+    placeMarkers.push(new maplibregl.Marker({element:el}).setLngLat([p.lon, p.lat]).addTo(map));
+  }
+}
 
 /* ---------- Einstellungen ---------- */
 function syncSettings(){
@@ -934,7 +979,7 @@ document.querySelectorAll('.seg button[data-mode]').forEach(b => b.onclick = () 
 $('oFs').onclick = () => {
   try{ (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(syncSettings, () => {}); }catch(e){}
 };
-$('wipe').onclick = () => { store.set('recent', []); store.set('fav', {}); toast('Verlauf und Favoriten gelöscht', 2000); };
+$('wipe').onclick = () => { store.set('recent', []); store.set('fav', {}); store.set('places', []); renderPlaces(); toast('Verlauf und gespeicherte Orte gelöscht', 2000); };
 $('uSave').onclick = async () => {
   const v = {styleDay:$('uDay').value.trim(), styleNight:$('uNight').value.trim(), routing:$('uRoute').value.trim(), photon:$('uPhoton').value.trim(), overpass:$('uOver').value.trim(), dem:$('uDem').value.trim()};
   for(const k in v) if(!okUrl(v[k])){ toast('Bitte nur vollständige https-Adressen eintragen.'); return; }
@@ -968,6 +1013,7 @@ window.navOpenUri = function(uri){
   }
 };
 window.navBack = function(){
+  if(!$('savePanel').hidden){ $('savePanel').hidden = true; return true; }
   if(!$('settings').hidden){ $('settings').hidden = true; return true; }
   if(!$('tinfo').hidden){ $('tinfo').hidden = true; return true; }
   if(!$('stops').hidden){ $('stops').hidden = true; return true; }
@@ -984,4 +1030,4 @@ onFix = function(f){ _onFix(f); S.gpsOk = true; if(S.pendingDest){ const d = S.p
 // Quellenhinweis kurz beim Start, dauerhaft in den Einstellungen unter „Karte und Lizenzen“
 setTimeout(() => { $('credit').classList.add('gone'); setTimeout(() => { $('credit').hidden = true; }, 900); }, 8000);
 if(!store.get('tip', false)){ store.set('tip', true); setTimeout(() => toast('Tipp: Ziel suchen oder einfach die Karte antippen.', 6000), 1500); }
-initMap().then(() => { if(APP){ const u = APP.takeIntent(); if(u) navOpenUri(u); } });
+initMap().then(() => { renderPlaces(); if(APP){ const u = APP.takeIntent(); if(u) navOpenUri(u); } });
