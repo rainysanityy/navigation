@@ -617,7 +617,14 @@ function addPoiLayers(){
         'text-anchor':'top', 'text-offset':[0, 1.1], 'text-optional':true, 'symbol-sort-key':['coalesce', ['get', 'rank'], 99]},
       paint:{'text-color':dark ? '#c4cede' : '#3f4a5a', 'text-halo-color':dark ? '#0e1420' : '#ffffff', 'text-halo-width':1.5}});
     map.addLayer(layer('nav-poi-key', 13, key));
-    map.addLayer(layer('nav-poi', 15, ['all', ['!', key], ['has', 'name']]));
+    const any = ['any'].concat(CATS.map(c => test(c[2])));
+    map.addLayer(layer('nav-poi', 15, ['all', ['!', key], any, ['has', 'name']]));
+    // Übrige Orte ohne Punkt: nur der Name, erst nah herangezoomt und zurückhaltend
+    const plain = layer('nav-poi-text', 16, ['all', ['!', any], ['has', 'name']]);
+    delete plain.layout['icon-image']; delete plain.layout['icon-padding']; delete plain.layout['text-optional'];
+    plain.layout['text-field'] = ['coalesce', ['get', 'name'], '']; plain.layout['text-anchor'] = 'center'; plain.layout['text-offset'] = [0, 0];
+    plain.layout['text-size'] = 11.5; plain.layout['text-padding'] = 6; plain.paint['text-color'] = dark ? '#8f9bb0' : '#667286';
+    map.addLayer(plain);
   }
   applyPois();
 }
