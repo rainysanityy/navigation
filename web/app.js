@@ -210,6 +210,7 @@ let map, puck, pin, toastT, nightOk = null;
 function toast(msg, ms = 3500){ const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
 function say(text){
   if(!S.voice || !text) return;
+  S.spokeAt = Date.now();
   if(APP){ APP.speak(text); return; }   // Android-App: Sprachausgabe des Geräts
   if(!('speechSynthesis' in window)) return;
   try{ const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
@@ -947,8 +948,9 @@ $('zin').onclick = () => map && map.zoomIn();
 $('zout').onclick = () => map && map.zoomOut();
 function syncVoice(){
   const b = $('voiceBtn'); b.setAttribute('aria-pressed', S.voice);
-  html(b, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/>' +
-    (S.voice ? '<path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>') + '</svg><span>' + (S.voice ? 'Ton an' : 'Ton aus') + '</span>');
+  b.setAttribute('aria-label', S.voice ? 'Sprachansagen sind an' : 'Sprachansagen sind aus');
+  html(b, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3l4 3.5v-11L8 10z"/>' +
+    (S.voice ? '<path d="M16 9.2a4 4 0 0 1 0 5.6"/>' : '<path d="M16.5 9.8l4 4.4M20.5 9.8l-4 4.4"/>') + '</svg>');
 }
 syncVoice();
 $('voiceBtn').onclick = () => {
@@ -1198,7 +1200,7 @@ function syncCar(){
   html($('carHome'), iconSvg((fav.home && fav.home.icon) || 'home') + '<span>Zuhause</span>');
   html($('carWork'), iconSvg((fav.work && fav.work.icon) || 'work') + '<span>Arbeit</span>');
   $('carHome').classList.toggle('unset', !fav.home); $('carWork').classList.toggle('unset', !fav.work);
-  const media = !!(APP && APP.mediaKey); $('carMedia').hidden = !media;
+  const media = !!(APP && APP.mediaKey) && musicRecent(); $('carMedia').hidden = !media;
   if(media) html($('carPlay'), PLAY_ICON(APP.musicActive()));
 }
 function setCar(on){
@@ -1219,14 +1221,26 @@ $('carWork').onclick = () => carGo('work');
 $('carExit').onclick = () => setCar(false);
 $('carStart').onclick = () => { $('settings').hidden = true; setCar(true); };
 const PLAY_ICON = on => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="' + (on ? 'M8 6v12M16 6v12' : 'M8 5.5v13l11-6.5z') + '"/></svg>';
+// Die Musiktasten erscheinen nur, wenn Musik läuft oder in den letzten 10 Minuten lief (damit sich Pausiertes fortsetzen lässt)
+const MUSIC = {seen:0};
+const musicRecent = () => document.body.classList.contains('music') || Date.now() - MUSIC.seen < 10*60*1000;
+function musicTick(){
+  if(!APP || !APP.mediaKey) return;
+  // Eigene Navi-Ansagen zählen nicht als Musik: kurz nach einer Ansage wird nicht gemessen
+  if(Date.now() - (S.spokeAt || 0) > 8000 && APP.musicActive()) MUSIC.seen = Date.now();
+  syncMusic();
+  if(document.body.classList.contains('car')) $('carMedia').hidden = !musicRecent();
+}
+setInterval(musicTick, 3000);
 function syncMusic(){
-  const can = !!(APP && APP.mediaKey);
+  const can = !!(APP && APP.mediaKey) && musicRecent();
   $('musicBtn').hidden = !can;
   if(can) html($('musicPlay'), PLAY_ICON(APP.musicActive()));
 }
 function mediaPress(which){
   if(!APP || !APP.mediaKey) return;
   const before = APP.musicActive();
+  MUSIC.seen = Date.now();   // eine Bedienung hält die Tasten sichtbar
   APP.mediaKey(which);
   setTimeout(() => { syncMusic(); if(document.body.classList.contains('car')) syncCar(); }, 500);
   // Rückmeldung, wenn Wiedergabe/Pause nichts bewirkt hat
@@ -1237,7 +1251,7 @@ $('carMedia').addEventListener('click', e => { const b = e.target.closest('butto
 $('musicBtn').onclick = () => { syncMusic(); document.body.classList.add('music'); };
 $('musicBack').onclick = () => { document.body.classList.remove('music'); };
 document.querySelectorAll('#tools .m[data-m]').forEach(b => b.onclick = () => mediaPress(b.dataset.m));
-syncMusic();
+musicTick();
 if(store.get('car', false) === true) setCar(true);
 
 /* ---------- Favoriten ---------- *//* ---------- Favoriten ---------- */

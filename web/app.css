@@ -500,3 +500,20 @@ body.nav #tools #compassBtn{display:grid}
 body.music #tools #compassBtn{display:none}
 body.music #tools > :not(.m){display:none !important}
 body.car #tools #musicBtn{display:none !important}
+
+/* ================= Werkzeugleiste schlicht: nur Symbole, kleine runde Tasten ================= */
+#tools{gap:8px}
+#tools button,body.nav #tools button{width:50px;height:50px;border-radius:50%;box-shadow:0 2px 10px rgba(0,0,0,.22)}
+#tools button:active,body.nav #tools button:active{border-radius:50%;scale:.9}
+#tools .ic{width:22px;height:22px;stroke-width:1.8}
+#tools #zin,#tools #zout,#tools #gps{width:50px;height:50px;border-radius:50%}
+/* Zustand zeigt die Farbe des Symbols, keine gefüllte Fläche */
+#tools button[aria-pressed="true"]{background:var(--panel);color:var(--text)}
+#tools button[aria-pressed="false"]{color:var(--muted)}
+#tools button.on{background:var(--panel);color:var(--accent);border-radius:50%}
+body.music #tools #musicPlay{background:var(--panel);color:var(--accent)}
+#search{width:min(440px,calc(100% - 94px))}
+#banner{width:min(430px,calc(100% - 82px))}
+@media (max-height:480px){
+  #tools button,body.nav #tools button{width:44px;height:44px} #tools #zin,#tools #zout,#tools #gps{width:44px;height:44px}
+}
