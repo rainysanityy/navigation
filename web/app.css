@@ -498,3 +498,5 @@ body.car #musicBtn{display:none}          /* im Fahrmodus stehen die Tasten in d
 #tools #compassBtn{display:none}
 body.nav #tools #compassBtn{display:grid}
 body.music #tools #compassBtn{display:none}
+body.music #tools > :not(.m){display:none !important}
+body.car #tools #musicBtn{display:none !important}
