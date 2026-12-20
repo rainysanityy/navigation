@@ -776,7 +776,14 @@ function showPoiInfo(place){
       const a = `(around:35,${place.lat.toFixed(5)},${place.lon.toFixed(5)})`;
       const q = `[out:json][timeout:10];nwr${a}[~"^(amenity|shop|tourism|leisure|office|craft|healthcare|highway|railway|historic|man_made)$"~"."];out tags center 25;`;
       const res = await api(CFG.overpass, {method:'POST', ref:true, timeout:14000, max:1e6, headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'data=' + encodeURIComponent(q)});
-      if(!res.ok){ if(res.status === 429 || res.status === 406 || res.status >= 500) POIINFO.until = Date.now() + 30000; throw new Error('Antwort ' + res.status); }
+      if(!res.ok){
+        if(res.status === 429 || res.status === 406 || res.status >= 500){
+          POIINFO.until = Date.now() + 30000;
+          // Einmal von selbst nachfassen, sobald die Pause um ist und der Ort noch offen ist
+          if(!place.retried){ place.retried = true; setTimeout(() => { if(S.pick === place && !$('pick').hidden) showPoiInfo(place); }, 30500); }
+        }
+        throw new Error('Antwort ' + res.status);
+      }
       const els = (Array.isArray(res.json.elements) ? res.json.elements.slice(0, 25) : []).filter(e => e && e.tags && typeof e.tags === 'object');
       const want = place.name.toLowerCase(); let best = null, bestD = 1e9;
       for(const e of els){
@@ -791,6 +798,8 @@ function showPoiInfo(place){
       if(POIINFO.cache.size > 60) POIINFO.cache.clear();
       POIINFO.cache.set(key, facts); draw(facts);
     }catch(e){
+      const busy = /^Antwort (429|5\d\d)$/.test(e && e.message);
+      if(busy && S.pick === place) return note(`Der Dienst ist gerade überlastet (${e.message}).${place.retried && POIINFO.until > Date.now() ? ' Die App versucht es in 30 Sekunden noch einmal.' : ''}`, 'Erneut versuchen', () => showPoiInfo(place));
       const why = /^Antwort \d{3}$/.test(e && e.message) ? e.message : (e && e.name === 'AbortError') ? 'keine Antwort in 14 Sekunden' : !navigator.onLine ? 'keine Internetverbindung' : 'Dienst nicht erreichbar';
       if(S.pick === place) note(`Details konnten nicht geladen werden (${why}).`, 'Erneut versuchen', () => showPoiInfo(place));
     }

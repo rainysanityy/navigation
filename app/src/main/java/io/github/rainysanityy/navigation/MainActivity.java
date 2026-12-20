@@ -97,6 +97,7 @@ public class MainActivity extends Activity implements LocationListener {
     private boolean resumed;
     private volatile String safeInsets = "{\"t\":0,\"l\":0,\"r\":0,\"b\":0}";   // Ränder um die Kameraaussparung in CSS-Pixeln
     private boolean barsDark;
+    private View rootView;
     private Button lockView;          // liegt über der Oberfläche, solange die App gesperrt ist
     private boolean locked;
     private long leftAt;
@@ -131,15 +132,21 @@ public class MainActivity extends Activity implements LocationListener {
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         }
         getWindow().setStatusBarColor(0);
-        if (Build.VERSION.SDK_INT >= 29) getWindow().setStatusBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT >= 29) {
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
         FrameLayout root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             // Die Bildschirmtastatur verkleinert das Fenster nicht mehr von selbst: Platz dafür unten freihalten
-            if (Build.VERSION.SDK_INT >= 30) v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+            // Die Navigationsleiste von Android bleibt sichtbar: die App endet darüber bzw. daneben
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets n = insets.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.ime());
+                v.setPadding(n.left, 0, n.right, n.bottom);
+            }
             {
                 // Oben zählt das Größere aus Statusleiste (Uhr, Akku) und Kameraaussparung
                 float d = getResources().getDisplayMetrics().density;
@@ -156,6 +163,7 @@ public class MainActivity extends Activity implements LocationListener {
             return insets;
         });
         root.setBackgroundColor(getColor(R.color.bg));
+        rootView = root;
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         lockView = new Button(this);
         lockView.setText("Navigation entsperren");
@@ -398,10 +406,8 @@ public class MainActivity extends Activity implements LocationListener {
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {
-                // Statusleiste (Uhr, Akku, Empfang) bleibt sichtbar, nur die Leiste unten wird ausgeblendet
-                c.show(WindowInsets.Type.statusBars());
-                c.hide(WindowInsets.Type.navigationBars());
-                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                // Statusleiste (Uhr, Akku, Empfang) und Navigationsleiste von Android bleiben sichtbar
+                c.show(WindowInsets.Type.systemBars());
             }
         }
         applyBars();
@@ -409,15 +415,16 @@ public class MainActivity extends Activity implements LocationListener {
 
     /** Helle oder dunkle Symbole in der Statusleiste, passend zum Farbschema der Karte. */
     private void applyBars() {
+        int bg = barsDark ? 0xFF0E1420 : 0xFFE8ECF2;
+        getWindow().setNavigationBarColor(bg);
+        if (rootView != null) rootView.setBackgroundColor(bg);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) c.setSystemBarsAppearance(barsDark ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (c != null) c.setSystemBarsAppearance(barsDark ? 0 : light, light);
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | (barsDark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | (barsDark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR));
         }
     }
 
