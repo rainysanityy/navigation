@@ -1201,7 +1201,13 @@ $('carHome').onclick = () => carGo('home');
 $('carWork').onclick = () => carGo('work');
 $('carExit').onclick = () => setCar(false);
 $('carStart').onclick = () => { $('settings').hidden = true; setCar(true); };
-$('carMedia').addEventListener('click', e => { const b = e.target.closest('button'); if(b && APP && APP.mediaKey){ APP.mediaKey(b.dataset.m); setTimeout(syncCar, 400); } });
+$('carMedia').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b || !APP || !APP.mediaKey) return;
+  const before = APP.musicActive();
+  APP.mediaKey(b.dataset.m); setTimeout(syncCar, 500);
+  // Rückmeldung, wenn Wiedergabe/Pause nichts bewirkt hat
+  if(b.dataset.m === 'toggle') setTimeout(() => { if(APP.musicActive() === before) toast('Keine Musik-App hat reagiert. Starte die Wiedergabe einmal direkt in der Musik-App.', 5000); }, 1500);
+});
 if(store.get('car', false) === true) setCar(true);
 
 /* ---------- Favoriten ---------- *//* ---------- Favoriten ---------- */

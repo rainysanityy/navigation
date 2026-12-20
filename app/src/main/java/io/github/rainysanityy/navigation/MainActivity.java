@@ -593,8 +593,10 @@ public class MainActivity extends Activity implements LocationListener {
                     : "next".equals(which) ? KeyEvent.KEYCODE_MEDIA_NEXT
                     : "toggle".equals(which) ? KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE : 0;
             if (code == 0) return;
-            audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-            audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+            // Mit echten Zeitstempeln: ohne sie verwerfen manche Musik-Apps den Tastendruck
+            long now = SystemClock.uptimeMillis();
+            audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
+            audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0));
         }
 
         @JavascriptInterface
