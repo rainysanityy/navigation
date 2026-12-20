@@ -278,7 +278,8 @@ public class MainActivity extends Activity implements LocationListener {
         h.put("X-Nav-GPS", "1");
         Location l = fix;
         byte[] body = new byte[0];
-        boolean fresh = l != null && SystemClock.elapsedRealtime() - fixAt < 5000;
+        long age = SystemClock.elapsedRealtime() - fixAt;
+        boolean fresh = l != null && age < 30000;   // die Oberfläche entscheidet anhand des Alters
         if (fresh) {
             try {
                 JSONObject j = new JSONObject();
@@ -287,6 +288,8 @@ public class MainActivity extends Activity implements LocationListener {
                 j.put("speed", l.hasSpeed() ? (Object) (double) l.getSpeed() : JSONObject.NULL);
                 j.put("heading", l.hasBearing() ? (Object) (double) l.getBearing() : JSONObject.NULL);
                 j.put("acc", l.hasAccuracy() ? l.getAccuracy() : 10);
+                j.put("age", age);
+                j.put("t", fixAt);
                 body = j.toString().getBytes(StandardCharsets.UTF_8);
             } catch (Exception e) {
                 fresh = false;

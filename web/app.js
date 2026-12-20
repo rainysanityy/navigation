@@ -100,7 +100,7 @@ function manSvg(m){
 const S = {
   pos:null, heading:0, speed:0, dest:null, route:null, nav:false, follow:true, sim:null,
   voice: store.get('voice', true), kbd: store.get('kbd', false),
-  mode: store.get('mode', 'auto'), theme:'dark', travel: store.get('travel', 'auto'), along:0, resume:null, snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
+  fixAt:0, manual:false, mode: store.get('mode', 'auto'), theme:'dark', travel: store.get('travel', 'auto'), along:0, resume:null, snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
 };
 
 /* ---------- Erscheinungsbild: folgt dem System, Farben auf Wunsch aus der Material-You-Palette ---------- */
@@ -233,6 +233,17 @@ function showSpeed(){
   const on = OPT.speedo && (S.nav || S.speed*3.6 >= 5);
   $('speed').hidden = !on; document.body.classList.toggle('driving', on);
 }
+// Ein Fix vom Empfänger. Einzelne Aussetzer sind normal, deshalb warnt erst der Wächter unten nach 20 Sekunden.
+function gotFix(f){
+  S.fixAt = Date.now(); S.manual = false;
+  if(S.sim) return;
+  setGps('ok', ''); onFix(f);
+}
+const bootAt = Date.now();
+setInterval(() => {
+  if(S.sim || S.manual) return;
+  if(Date.now() - (S.fixAt || bootAt) > 20000) setGps('', '');
+}, 2000);
 function setGps(cls, label){
   const g = $('gps'); g.className = cls; g.hidden = cls === 'ok';
   if(cls === 'sim') g.textContent = label; else g.innerHTML = GPS_OFF;
@@ -265,12 +276,16 @@ async function startGps(){
     try{
       const r = await fetch(CFG.gpsBridge, {cache:'no-store'});
       if(r.headers.get('X-Nav-GPS')){
+        let lastT = null;
         setInterval(async () => {
-          if(S.sim) return;
           try{
             const r = await fetch(CFG.gpsBridge, {cache:'no-store'});
-            if(r.status === 200){ const j = await r.json(); setGps('ok', 'GPS'); onFix(j); } else setGps('', 'GPS');
-          }catch(e){ setGps('', 'GPS'); }
+            if(r.status !== 200) return;
+            const j = await r.json(), age = +j.age || 0;
+            if(age > 4000) return;                                   // zu alt, um als aktuelle Position zu gelten
+            if(j.t != null && j.t === lastT) S.fixAt = Math.max(S.fixAt, Date.now() - age);   // derselbe Fix wie eben
+            else { lastT = j.t; gotFix(j); }
+          }catch(e){}
         }, 1000);
         return;
       }
@@ -279,11 +294,8 @@ async function startGps(){
   if(!navigator.geolocation){ toast('Kein GPS verfügbar. Tippe auf die Karte, um deinen Standort zu setzen.', 6000); return; }
   let warned = false;
   navigator.geolocation.watchPosition(p => {
-    if(S.sim) return;
-    setGps('ok', 'GPS');
-    onFix({lat:p.coords.latitude, lon:p.coords.longitude, speed:p.coords.speed, heading:p.coords.heading, acc:p.coords.accuracy});
+    gotFix({lat:p.coords.latitude, lon:p.coords.longitude, speed:p.coords.speed, heading:p.coords.heading, acc:p.coords.accuracy});
   }, () => {
-    setGps('', 'GPS');
     if(!warned){ warned = true; toast('Kein GPS-Signal. Tippe auf die Karte, um deinen Standort zu setzen.', 6000); }
   }, {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
 }
@@ -507,7 +519,7 @@ async function openPick(ll, ext){
 }
 $('pickX').onclick = () => { $('pick').hidden = true; pin.remove(); };
 $('pickGo').onclick = () => { $('pick').hidden = true; chooseDest(S.pick); };
-$('pickHere').onclick = () => { $('pick').hidden = true; pin.remove(); setGps('sim', 'MANUELL'); onFix({lat:S.pick.lat, lon:S.pick.lon, speed:0, heading:null}); };
+$('pickHere').onclick = () => { $('pick').hidden = true; pin.remove(); S.manual = true; setGps('sim', 'MANUELL'); onFix({lat:S.pick.lat, lon:S.pick.lon, speed:0, heading:null}); };
 
 async function fetchRoute(from, to, heading){
   const start = {lat:from.lat, lon:from.lon};
@@ -586,7 +598,7 @@ function startNav(demo){
 }
 function endNav(arrived){
   const resume = arrived ? S.resume : null; S.resume = null; clearStops();
-  if(S.sim){ clearInterval(S.sim.timer); S.sim = null; setGps('', 'GPS'); }
+  if(S.sim){ clearInterval(S.sim.timer); S.sim = null; setGps(S.manual ? 'sim' : 'ok', 'MANUELL'); }
   S.nav = false; document.body.classList.remove('nav'); clearInterval(TRAFFIC.timer); TRAFFIC.said.clear();
   if(S.wake){ S.wake.release().catch(() => {}); S.wake = null; }
   $('banner').hidden = true; $('bar').hidden = true; $('search').hidden = false;

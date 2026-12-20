@@ -63,8 +63,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         path = self.path.split("?")[0]
         if path == "/gps":
-            fresh = fix and time.time() - fix["ts"] < 5
-            body = json.dumps(fix).encode() if fresh else b""
+            age = time.time() - fix["ts"] if fix else 1e9
+            fresh = age < 30   # die Oberfläche entscheidet anhand des Alters
+            body = json.dumps({**fix, "age": int(age * 1000), "t": fix["ts"]}).encode() if fresh else b""
             self.send_response(200 if fresh else 204)
             self.send_header("X-Nav-GPS", "1")
             self.send_header("Content-Type", "application/json")
