@@ -442,3 +442,14 @@ body.nav #tools button span{display:none}
 #welcome .btn{width:100%}
 #wipeAll{color:var(--danger);background:transparent;border:1.5px solid var(--danger)}
 #wipeAll.arm{background:var(--danger);color:#fff}
+
+/* ================= Symbol- und Farbauswahl für gespeicherte Orte ================= */
+.picker{margin-top:12px;padding:12px;border-radius:20px;background:var(--panel)}
+.picons{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px}
+.picons button{height:46px;border-radius:50%;display:grid;place-items:center;background:var(--raise);color:var(--text)}
+.picons button svg{width:23px;height:23px}
+.picons button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-radius:16px}
+.picons button:active{scale:.9}
+.pcolors{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.pcolors button{width:36px;height:36px;border-radius:50%;border:3px solid transparent;background:var(--tertiary)}
+.pcolors button[aria-pressed="true"]{border-color:var(--text);scale:1.1}

@@ -51,11 +51,17 @@ const clip = (v, n) => (typeof v === 'string' || typeof v === 'number') ? String
 const okLat = v => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 90;
 const okLon = v => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 180;
 const posNum = v => (typeof v === 'number' && isFinite(v) && v >= 0) ? v : 0;
+// Auswahl für eigene Symbole und Farben gespeicherter Orte (Farbe 0 = Standard der App)
+const PLACE_ICONS = ['star', 'heart', 'home', 'work', 'people', 'pin', 'flag', 'food', 'cafe', 'market', 'bakery', 'fuel', 'charge', 'parking', 'hotel', 'pharmacy', 'school', 'gym', 'tree', 'rest'];
+const PLACE_COLORS = [null, '#1767e6', '#0a8f63', '#c2571a', '#d93a40', '#7a4fc9', '#b0408f', '#52607a'];
+function paintBadge(elm, color){ if(color > 0 && PLACE_COLORS[color]){ elm.style.setProperty('background', PLACE_COLORS[color]); elm.style.setProperty('color', '#fff'); } }
 // Gespeicherte Orte werden beim Lesen geprüft, als kämen sie von außen
 function cleanPlace(p){
   if(!p || typeof p !== 'object' || !okLat(p.lat) || !okLon(p.lon)) return null;
   const o = {name:clip(p.name, 120) || 'Ort', sub:clip(p.sub, 200), lat:p.lat, lon:p.lon};
   if(typeof p.t === 'number' && isFinite(p.t)) o.t = p.t;
+  if(PLACE_ICONS.includes(p.icon)) o.icon = p.icon;                                   // nur bekannte Symbole und Farben
+  if(Number.isInteger(p.color) && p.color > 0 && p.color < PLACE_COLORS.length) o.color = p.color;
   if(p.fav === true) o.fav = true;
   return o;
 }
@@ -532,6 +538,13 @@ const ICONS = {
   hotel:'M3.5 18.5v-13M3.5 14.5h17v4M20.5 14.5v-2a3 3 0 0 0-3-3H11v5M7.2 11.3h.01',
   rest:'M5 10h14M8.5 10l-3 9M15.5 10l3 9M4 14.5h16',
   star:'M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z',
+  heart:'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+  people:'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3.5 19.5a5.5 5.5 0 0 1 11 0M16 11.2a2.6 2.6 0 1 0 0-5.2M17 14.2a4.8 4.8 0 0 1 3.5 4.8',
+  pin:'M12 21s6.5-6 6.5-11a6.5 6.5 0 1 0-13 0c0 5 6.5 11 6.5 11zM12 12.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8z',
+  flag:'M6 21V4M6 5h11l-2.2 3.5L17 12H6',
+  school:'M3 9.5 12 5l9 4.5-9 4.5zM7 11.8V16c1.5 1.3 3.2 2 5 2s3.5-.7 5-2v-4.2',
+  gym:'M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10',
+  tree:'M12 21v-6M12 3.5 6.5 11h3L6 15.5h12L14.5 11h3z',
   home:'M4 11l8-7 8 7M6.5 9.5V20h11V9.5M10 20v-5.5h4V20',
   work:'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16',
   warning:'M12 4.5 3.5 19.5h17zM12 10.5v4.5M12 17.4h.01',
@@ -1150,7 +1163,8 @@ function openSave(p){
 function saved(text){ $('savePanel').hidden = true; S.saving = null; renderPlaces(); toast(text, 1800); }
 function saveFav(k){
   const p = S.saving; if(!p) return;
-  const fav = storedFav(); fav[k] = {name:p.name, sub:p.sub, lat:p.lat, lon:p.lon, fav:true}; store.set('fav', fav);
+  const fav = storedFav(), old = fav[k] || {};
+  fav[k] = {name:p.name, sub:p.sub, lat:p.lat, lon:p.lon, fav:true, icon:old.icon, color:old.color}; store.set('fav', fav);
   saved((k === 'home' ? 'Zuhause' : 'Arbeit') + ' gespeichert');
 }
 $('saveBtn').onclick = () => openSave(S.dest);
@@ -1168,22 +1182,45 @@ $('saveList').onclick = () => {
 };
 // Ordner „Gespeicherte Orte“: ansehen, umbenennen, sortieren, löschen, Route starten
 function el(tag, cls, text){ const e = document.createElement(tag); if(cls) e.className = cls; if(text != null) e.textContent = text; return e; }
+let pickerFor = null;   // Zeile, deren Symbolauswahl offen ist
 function renderFolder(){
   const ul = $('placeList'); ul.textContent = '';
   const fav = storedFav(), parked = storedPark(), places = storedList('places'), rows = [];
-  if(fav.home) rows.push({kind:'f', key:'home', icon:'home', name:'Zuhause', sub:[fav.home.name, fav.home.sub].filter(Boolean).join(', '), p:fav.home});
-  if(fav.work) rows.push({kind:'f', key:'work', icon:'work', name:'Arbeit', sub:[fav.work.name, fav.work.sub].filter(Boolean).join(', '), p:fav.work});
+  if(fav.home) rows.push({kind:'f', key:'home', icon:fav.home.icon || 'home', color:fav.home.color, style:true, name:'Zuhause', sub:[fav.home.name, fav.home.sub].filter(Boolean).join(', '), p:fav.home});
+  if(fav.work) rows.push({kind:'f', key:'work', icon:fav.work.icon || 'work', color:fav.work.color, style:true, name:'Arbeit', sub:[fav.work.name, fav.work.sub].filter(Boolean).join(', '), p:fav.work});
   if(parked) rows.push({kind:'k', icon:'parking', name:'Geparktes Auto', sub:'Abgestellt ' + ago(parked.t), p:{name:'Geparktes Auto', sub:'', lat:parked.lat, lon:parked.lon, fav:true, park:true}});
-  places.forEach((p, i) => rows.push({kind:'p', key:i, icon:'star', name:p.name, sub:p.sub, p:{...p, fav:true}, edit:true}));
+  places.forEach((p, i) => rows.push({kind:'p', key:i, icon:p.icon || 'star', color:p.color, style:true, name:p.name, sub:p.sub, p:{...p, fav:true}, edit:true}));
   $('placesEmpty').hidden = rows.length > 0;
   for(const r of rows){
     const li = el('li'), head = el('div', 'phead'), ic = el('span', 'pic'), txt = el('div', 'ptxt');
-    html(ic, iconSvg(r.icon)); txt.append(el('b', '', r.name), el('small', '', r.sub || (r.p.lat.toFixed(5) + ', ' + r.p.lon.toFixed(5))));
+    html(ic, iconSvg(r.icon)); paintBadge(ic, r.color); txt.append(el('b', '', r.name), el('small', '', r.sub || (r.p.lat.toFixed(5) + ', ' + r.p.lon.toFixed(5))));
     head.append(ic, txt);
     const act = el('div', 'pact'), btn = (label, fn, cls) => { const b = el('button', 'btn sm' + (cls ? ' ' + cls : ''), label); b.onclick = fn; act.append(b); return b; };
     btn('Route', () => { $('places').hidden = true; if(S.route) clearRoute(); if(r.p.park){ S.travel = 'foot'; store.set('travel', 'foot'); } chooseDest(r.p); }, 'pri');
     btn('Zeigen', () => { $('places').hidden = true; if(map){ S.follow = false; $('locate').classList.remove('on'); map.easeTo({center:[r.p.lon, r.p.lat], zoom:16, pitch:0, bearing:0}); } });
     li.append(head, act);
+    if(r.style){
+      // Eigenes Symbol und eigene Farbe; gespeichert wird sofort
+      const id = r.kind + ':' + r.key, box = el('div', 'picker');
+      const set = change => {
+        if(r.kind === 'f'){ const f = storedFav(); if(f[r.key]){ change(f[r.key]); store.set('fav', f); } }
+        else { const list = storedList('places'); if(list[r.key]){ change(list[r.key]); store.set('places', list); } }
+        pickerFor = id; renderFolder(); renderPlaces();
+      };
+      const icons = el('div', 'picons'), colors = el('div', 'pcolors');
+      for(const k of PLACE_ICONS){
+        const b = el('button'); html(b, iconSvg(k)); b.setAttribute('aria-label', 'Symbol ' + k); b.setAttribute('aria-pressed', k === r.icon);
+        b.onclick = () => set(p => { p.icon = k; }); icons.append(b);
+      }
+      PLACE_COLORS.forEach((c, i) => {
+        const b = el('button', i ? '' : 'auto'); b.setAttribute('aria-label', i ? 'Farbe ' + i : 'Standardfarbe'); b.setAttribute('aria-pressed', (r.color || 0) === i);
+        if(c) b.style.setProperty('background', c);
+        b.onclick = () => set(p => { if(i) p.color = i; else delete p.color; }); colors.append(b);
+      });
+      box.append(icons, colors); box.hidden = pickerFor !== id;
+      btn('Symbol', () => { pickerFor = box.hidden ? id : null; box.hidden = !box.hidden; });
+      li.append(box);
+    }
     if(r.edit){
       const form = el('div', 'pedit'), inp = el('input'), ok = el('button', 'btn sm pri', 'Speichern'), no = el('button', 'btn sm', 'Abbrechen');
       inp.type = 'text'; inp.maxLength = 60; inp.value = r.name; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', 'Neuer Name');
@@ -1207,7 +1244,7 @@ function renderFolder(){
     ul.append(li);
   }
 }
-$('placesBtn').onclick = () => { closeSearch(); $('settings').hidden = true; renderFolder(); $('places').hidden = false; };
+$('placesBtn').onclick = () => { closeSearch(); $('settings').hidden = true; pickerFor = null; renderFolder(); $('places').hidden = false; };
 $('placesX').onclick = () => { $('places').hidden = true; };
 
 let placeMarkers = [];
@@ -1215,14 +1252,14 @@ function renderPlaces(){
   if(!map) return;
   placeMarkers.forEach(m => m.remove()); placeMarkers = [];
   const fav = storedFav(), all = [];
-  if(fav.home) all.push({...fav.home, label:'Zuhause', icon:'home'});
-  if(fav.work) all.push({...fav.work, label:'Arbeit', icon:'work'});
-  storedList('places').forEach(p => all.push({...p, label:p.name, icon:'star'}));
+  if(fav.home) all.push({...fav.home, label:'Zuhause', icon:fav.home.icon || 'home'});
+  if(fav.work) all.push({...fav.work, label:'Arbeit', icon:fav.work.icon || 'work'});
+  storedList('places').forEach(p => all.push({...p, label:p.name, icon:p.icon || 'star'}));
   const parked = storedPark();
   if(parked) all.push({lat:parked.lat, lon:parked.lon, label:'Geparktes Auto', sub:'Abgestellt ' + ago(parked.t), icon:'parking', park:true});
   for(const p of all){
     if(!isFinite(p.lat) || !isFinite(p.lon)) continue;
-    const el = document.createElement('div'); el.className = 'pm'; html(el, iconSvg(p.icon)); el.setAttribute('role', 'button'); el.setAttribute('aria-label', p.label);
+    const el = document.createElement('div'); el.className = 'pm'; html(el, iconSvg(p.icon)); paintBadge(el, p.color); el.setAttribute('role', 'button'); el.setAttribute('aria-label', p.label);
     el.addEventListener('click', e => { e.stopPropagation(); if(p.park && !S.nav && !S.addVia){ S.travel = 'foot'; store.set('travel', 'foot'); } if(!S.nav) openPick({lat:p.lat, lng:p.lon}, {name:p.label, sub:p.sub || p.name, stay:true}); });
     placeMarkers.push(new maplibregl.Marker({element:el}).setLngLat([p.lon, p.lat]).addTo(map));
   }
