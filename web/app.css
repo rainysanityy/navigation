@@ -538,3 +538,9 @@ body:not(.driving) #limit{left:calc(16px + var(--sal))}
   .dock,body.driving .dock,.dock.withspeed{left:calc(16px + var(--sal));right:calc(16px + var(--sar))}
   #limit{left:calc(20px + var(--sal))}
 }
+
+/* ================= Statusleiste: Uhr und Akku bleiben sichtbar, Bedienelemente direkt darunter ================= */
+#search,#banner,#tools{top:calc(8px + var(--sat))}
+#offline{top:calc(88px + var(--sat))}
+body::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(var(--sat) + 10px);z-index:1;pointer-events:none;
+  background:linear-gradient(to bottom,var(--bg),transparent);opacity:.85}

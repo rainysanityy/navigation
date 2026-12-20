@@ -96,6 +96,7 @@ public class MainActivity extends Activity implements LocationListener {
     private boolean pageReady;
     private boolean resumed;
     private volatile String safeInsets = "{\"t\":0,\"l\":0,\"r\":0,\"b\":0}";   // Ränder um die Kameraaussparung in CSS-Pixeln
+    private boolean barsDark;
     private Button lockView;          // liegt über der Oberfläche, solange die App gesperrt ist
     private boolean locked;
     private long leftAt;
@@ -133,16 +134,21 @@ public class MainActivity extends Activity implements LocationListener {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         }
+        getWindow().setStatusBarColor(0);
+        if (Build.VERSION.SDK_INT >= 29) getWindow().setStatusBarContrastEnforced(false);
         FrameLayout root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             // Die Bildschirmtastatur verkleinert das Fenster nicht mehr von selbst: Platz dafür unten freihalten
             if (Build.VERSION.SDK_INT >= 30) v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.ime()).bottom);
-            if (Build.VERSION.SDK_INT >= 28) {
-                android.view.DisplayCutout c = insets.getDisplayCutout();
+            {
+                // Oben zählt das Größere aus Statusleiste (Uhr, Akku) und Kameraaussparung
+                android.view.DisplayCutout c = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
                 float d = getResources().getDisplayMetrics().density;
-                safeInsets = c == null ? "{\"t\":0,\"l\":0,\"r\":0,\"b\":0}"
-                        : "{\"t\":" + Math.round(c.getSafeInsetTop() / d) + ",\"l\":" + Math.round(c.getSafeInsetLeft() / d)
-                        + ",\"r\":" + Math.round(c.getSafeInsetRight() / d) + ",\"b\":" + Math.round(c.getSafeInsetBottom() / d) + "}";
+                int bar = Build.VERSION.SDK_INT >= 30 ? insets.getInsets(WindowInsets.Type.statusBars()).top : insets.getSystemWindowInsetTop();
+                int t = Math.max(bar, c == null ? 0 : c.getSafeInsetTop());
+                safeInsets = "{\"t\":" + Math.round(t / d) + ",\"l\":" + Math.round((c == null ? 0 : c.getSafeInsetLeft()) / d)
+                        + ",\"r\":" + Math.round((c == null ? 0 : c.getSafeInsetRight()) / d)
+                        + ",\"b\":" + Math.round((c == null ? 0 : c.getSafeInsetBottom()) / d) + "}";
                 if (pageReady) web.evaluateJavascript("window.navInsets&&navInsets(" + JSONObject.quote(safeInsets) + ")", null);
             }
             return insets;
@@ -388,13 +394,26 @@ public class MainActivity extends Activity implements LocationListener {
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {
-                c.hide(WindowInsets.Type.systemBars());
+                // Statusleiste (Uhr, Akku, Empfang) bleibt sichtbar, nur die Leiste unten wird ausgeblendet
+                c.show(WindowInsets.Type.statusBars());
+                c.hide(WindowInsets.Type.navigationBars());
                 c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             }
+        }
+        applyBars();
+    }
+
+    /** Helle oder dunkle Symbole in der Statusleiste, passend zum Farbschema der Karte. */
+    private void applyBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) c.setSystemBarsAppearance(barsDark ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
         } else {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | (barsDark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
         }
     }
 
@@ -634,6 +653,11 @@ public class MainActivity extends Activity implements LocationListener {
         }
 
         /** Steuert die gerade laufende Musik-App wie eine Taste am Kopfhörer. Liest nichts aus, braucht keine Berechtigung. */
+        @JavascriptInterface
+        public void barStyle(boolean dark) {
+            runOnUiThread(() -> { barsDark = dark; applyBars(); });
+        }
+
         @JavascriptInterface
         public String insets() {
             return safeInsets;

@@ -359,6 +359,7 @@ window.navInsets = function(json){
   }catch(e){}
 };
 if(APP && APP.insets) window.navInsets(APP.insets());
+if(APP && APP.barStyle) APP.barStyle(S.theme === 'dark');
 // Verbindung und erster Start
 function syncOnline(){ $('offline').hidden = navigator.onLine !== false; }
 addEventListener('online', syncOnline); addEventListener('offline', syncOnline); syncOnline();
@@ -1427,6 +1428,7 @@ document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
 async function applyTheme(){
   const t = resolveTheme(), changed = t !== S.theme;
   S.theme = t; document.documentElement.dataset.theme = t; applyColors();
+  if(APP && APP.barStyle) APP.barStyle(t === 'dark');
   if(changed && map) map.setStyle(await styleFor(t));
 }
 window.navSystemTheme = applyTheme;   // ruft die App auf, wenn das System zwischen Hell und Dunkel wechselt
