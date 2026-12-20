@@ -142,13 +142,15 @@ public class MainActivity extends Activity implements LocationListener {
             if (Build.VERSION.SDK_INT >= 30) v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.ime()).bottom);
             {
                 // Oben zählt das Größere aus Statusleiste (Uhr, Akku) und Kameraaussparung
-                android.view.DisplayCutout c = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
                 float d = getResources().getDisplayMetrics().density;
                 int bar = Build.VERSION.SDK_INT >= 30 ? insets.getInsets(WindowInsets.Type.statusBars()).top : insets.getSystemWindowInsetTop();
-                int t = Math.max(bar, c == null ? 0 : c.getSafeInsetTop());
-                safeInsets = "{\"t\":" + Math.round(t / d) + ",\"l\":" + Math.round((c == null ? 0 : c.getSafeInsetLeft()) / d)
-                        + ",\"r\":" + Math.round((c == null ? 0 : c.getSafeInsetRight()) / d)
-                        + ",\"b\":" + Math.round((c == null ? 0 : c.getSafeInsetBottom()) / d) + "}";
+                int ct = 0, cl = 0, cr = 0, cb = 0;
+                if (Build.VERSION.SDK_INT >= 28) {
+                    android.view.DisplayCutout c = insets.getDisplayCutout();
+                    if (c != null) { ct = c.getSafeInsetTop(); cl = c.getSafeInsetLeft(); cr = c.getSafeInsetRight(); cb = c.getSafeInsetBottom(); }
+                }
+                safeInsets = "{\"t\":" + Math.round(Math.max(bar, ct) / d) + ",\"l\":" + Math.round(cl / d)
+                        + ",\"r\":" + Math.round(cr / d) + ",\"b\":" + Math.round(cb / d) + "}";
                 if (pageReady) web.evaluateJavascript("window.navInsets&&navInsets(" + JSONObject.quote(safeInsets) + ")", null);
             }
             return insets;
