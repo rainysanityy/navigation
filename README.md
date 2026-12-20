@@ -58,4 +58,7 @@ wird die APK mit diesem festen Schlüssel signiert: Updates lassen sich dann üb
 installieren, und der Zertifikat-Fingerabdruck in den Release-Notizen bleibt gleich. Ohne Secrets entsteht
 eine Debug-APK mit wechselndem Schlüssel, vor jedem Update muss die alte App dann deinstalliert werden.
 
+Gradle und alle Build-Abhängigkeiten werden gegen feste Prüfsummen geprüft. Nach einer Aktualisierung von Abhängigkeiten
+einmal den Workflow „Prüfsummen erzeugen“ starten (Actions → Run workflow), sonst bricht der Build ab. Mehr in `SECURITY.md`.
+
 Lizenzen der mitgelieferten Bibliotheken liegen in `web/vendor/`.
