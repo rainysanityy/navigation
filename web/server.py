@@ -18,6 +18,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8080
 GPSD = ("127.0.0.1", 2947)
+LAN = "--lan" in sys.argv
 fix = {}  # letzte bekannte Position
 
 
@@ -53,6 +54,10 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        if not LAN and host not in ("localhost", "127.0.0.1"):
+            self.send_error(403)   # fremder Hostname: Schutz vor DNS-Rebinding
+            return
         path = self.path.split("?")[0]
         if path == "/gps":
             fresh = fix and time.time() - fix["ts"] < 5
@@ -80,7 +85,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    host = "0.0.0.0" if "--lan" in sys.argv else "127.0.0.1"
+    host = "0.0.0.0" if LAN else "127.0.0.1"
     threading.Thread(target=gpsd_reader, daemon=True).start()
     print(f"Navigation läuft auf http://localhost:{PORT}" + (" (im Netz erreichbar)" if host != "127.0.0.1" else ""))
     ThreadingHTTPServer((host, PORT), Handler).serve_forever()

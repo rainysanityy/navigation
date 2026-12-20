@@ -20,6 +20,10 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
 - Android: kein Backup der App-Daten, kein Klartextverkehr, Webansicht ohne Datei- und Standortzugriff,
   optionaler Schutz vor Screenshots. `server.py` lauscht nur auf localhost (`--lan` öffnet es fürs Netz).
 
+- Ziele aus anderen Apps (`geo:`-Links) werden nur angezeigt; Suche und Route starten erst nach einem Tippen.
+- Build: Actions auf feste Commits gepinnt, Schreibrechte nur im Release-Job, die mitgelieferte
+  Kartenbibliothek wird bei jedem Build gegen das npm-Original geprüft und per Prüfsumme (SRI) geladen.
+
 ## GrapheneOS
 
 - Läuft ohne Play-Dienste; der Standort kommt direkt vom System.

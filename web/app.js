@@ -89,7 +89,8 @@ function manKind(t){
 }
 function manSvg(m){
   const [k, dir] = manKind(m.type);
-  const n = k === 'round' && m.exit ? `<text x="24" y="26" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" stroke="none">${m.exit}</text>` : '';
+  const exit = parseInt(m.exit, 10) || 0;   // Zahl erzwingen: der Wert kommt vom Routing-Server
+  const n = k === 'round' && exit ? `<text x="24" y="26" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" stroke="none">${exit}</text>` : '';
   return `<svg viewBox="0 0 48 48" aria-hidden="true"><g ${dir < 0 ? 'transform="translate(48,0) scale(-1,1)"' : ''} fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">${ARROWS[k]}</g>${n}</svg>`;
 }
 
@@ -296,12 +297,14 @@ $('kbdBtn').onclick = () => { S.kbd = !S.kbd; store.set('kbd', S.kbd); applyKbd(
 applyKbd();
 
 /* ---------- Ziel wählen & Route ---------- */
-async function openPick(ll){
-  closeSearch(); if(S.route) return;
-  S.pick = {name:'Markierter Ort', sub:ll.lat.toFixed(5) + ', ' + ll.lng.toFixed(5), lat:ll.lat, lon:ll.lng};
+async function openPick(ll, ext){
+  if(!map) return;
+  closeSearch(); if(S.route){ if(!ext) return; clearRoute(); }
+  S.pick = {name:(ext && ext.name) || 'Markierter Ort', sub:ll.lat.toFixed(5) + ', ' + ll.lng.toFixed(5), lat:ll.lat, lon:ll.lng};
   pin.setLngLat([ll.lng, ll.lat]).addTo(map);
   $('pickName').textContent = S.pick.name; $('pickSub').textContent = S.pick.sub; $('pick').hidden = false;
   $('pickHere').hidden = S.gpsOk;
+  if(ext){ S.follow = false; $('locate').classList.remove('on'); map.easeTo({center:[ll.lng, ll.lat], zoom:Math.max(map.getZoom(), 14)}); return; }   // von außen: keine Adressabfrage
   const mine = S.pick;
   try{
     const j = await (await fetch(`${CFG.photon}/reverse?lat=${ll.lat}&lon=${ll.lng}&lang=de`)).json();
@@ -518,9 +521,14 @@ window.navOpenUri = function(uri){
     if(c){ lat = parseFloat(c[1]); lon = parseFloat(c[2]); label = c[3] || ''; } else q = params.get('q').trim();
   }
   $('settings').hidden = true; $('pick').hidden = true;
-  if(q){ if(S.route) clearRoute(); $('q').value = q.slice(0, 200); $('qClear').hidden = false; doSearch($('q').value); return; }
+  // Von außen kommende Ziele werden nur angezeigt. Suche und Route starten erst nach einem Tippen.
+  if(q){
+    if(S.route) clearRoute();
+    $('q').value = q.slice(0, 200); $('qClear').hidden = false; S.lastSearched = null;
+    $('results').innerHTML = '<li class="cap">Aus anderer App übernommen. Enter oder Lupe startet die Suche</li>'; return;
+  }
   if(isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)){
-    chooseDest({name: label.slice(0, 80) || 'Geteilter Ort', sub: lat.toFixed(5) + ', ' + lon.toFixed(5), lat, lon});
+    openPick({lat, lng: lon}, {name: label.slice(0, 80) || 'Geteilter Ort'});
   }
 };
 window.navBack = function(){

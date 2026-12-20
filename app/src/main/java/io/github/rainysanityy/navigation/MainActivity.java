@@ -65,6 +65,8 @@ public class MainActivity extends Activity implements LocationListener {
         WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
         web.setBackgroundColor(0xFF0E1420);
+        web.setFilterTouchesWhenObscured(true);                              // keine Eingaben unter fremden Overlays
+        web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         setContentView(web);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -257,7 +259,12 @@ public class MainActivity extends Activity implements LocationListener {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
-            if (!HOST.equals(uri.getHost())) return null;
+            if (!HOST.equals(uri.getHost())) {
+                // Nach außen nur verschlüsselt; alles andere wird schon hier verworfen
+                if ("https".equals(uri.getScheme())) return null;
+                return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden",
+                        headers(), new ByteArrayInputStream(new byte[0]));
+            }
             String path = uri.getPath();
             if ("/gps".equals(path)) return gpsResponse();
             if (path == null || "/".equals(path)) path = "/navi.html";
@@ -283,6 +290,12 @@ public class MainActivity extends Activity implements LocationListener {
                 } catch (Exception ignored) {
                 }
             }
+            return true;
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+            recreate();   // Webansicht abgestürzt oder vom System beendet: sauber neu aufbauen
             return true;
         }
 
