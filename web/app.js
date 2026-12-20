@@ -228,7 +228,11 @@ function camera(p, hd){
   }
 }
 // Hinweis-Chip nur, wenn etwas nicht stimmt: kein Standort, Demo oder von Hand gesetzt
-function setGps(cls, label){ const g = $('gps'); g.className = cls; g.hidden = cls === 'ok'; g.textContent = cls === 'sim' ? label : 'Kein GPS'; }
+const GPS_OFF = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6zM4 4l16 16"/></svg>';
+function setGps(cls, label){
+  const g = $('gps'); g.className = cls; g.hidden = cls === 'ok';
+  if(cls === 'sim') g.textContent = label; else g.innerHTML = GPS_OFF;
+}
 $('gps').onclick = () => toast($('gps').className === 'sim' ? 'Der Standort kommt gerade nicht vom GPS.' : 'Noch kein Standort. Im Freien kann das eine Minute dauern. Ohne GPS: Karte antippen und „Standort hier setzen“ wählen.', 6000);
 
 function onFix(f){
@@ -245,7 +249,8 @@ function onFix(f){
   if(S.nav && S.route){ const g = guide(); if(g){ show = g; shd = g.hd; } }
   if(!map) return;
   movePuck(show, shd);
-  $('speed').hidden = false; document.body.classList.add('driving');
+  const moving = S.nav || S.speed*3.6 >= 5;
+  $('speed').hidden = !moving; document.body.classList.toggle('driving', moving);
   $('spd').textContent = Math.round(S.speed*3.6);
   if(first && !S.nav){ S.follow = true; $('locate').classList.add('on'); map.jumpTo({center:[f.lon,f.lat], zoom:Math.max(map.getZoom(), 14.5)}); }
   else camera(show, shd);

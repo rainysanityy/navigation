@@ -337,3 +337,18 @@ body.nav #gps:not(.sim){display:flex}
 #adv[open] summary::after{content:"–"}
 #sheet .row.mt{gap:8px}
 #tools #gps{display:inline-flex;flex-direction:row;align-items:center;gap:6px;white-space:nowrap}
+
+/* ================= Überlagerungen auf schmalen Bildschirmen ================= */
+/* Werkzeuge bündig rechts, der GPS-Hinweis hat dieselbe Größe wie die Tasten */
+#tools{align-items:flex-end}
+#tools #gps{display:grid;place-items:center;width:58px;height:58px;padding:0;border-radius:50%;color:var(--warn);font-size:11px;font-weight:700;letter-spacing:.02em}
+#tools #gps::before{display:none}
+/* Schnellsuche als eine wischbare Zeile statt mehrerer Reihen */
+#results li.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:12px 14px 10px;overscroll-behavior-x:contain}
+#results li.chips::-webkit-scrollbar{display:none}
+#results li.chips button{flex:none}
+/* Solange die Suche offen ist, bleibt die Tempo-Anzeige weg */
+#search:focus-within ~ #speed,#search:has(#results:not(:empty)) ~ #speed{display:none}
+#search{z-index:2}
+#toast{top:104px}
+#toast{top:auto;bottom:96px;border-radius:26px;max-width:min(420px,calc(100% - 32px))}
