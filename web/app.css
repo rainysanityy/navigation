@@ -364,3 +364,18 @@ body:not(.driving).nav #bar{max-width:calc(100% - 28px)}
 #savePanel{z-index:5}
 #savePanel label{display:block;font-size:14px;color:var(--muted);margin-top:12px}
 #savePanel input{display:block;width:100%;height:54px;margin-top:4px;padding:0 16px;border-radius:18px;border:0;background:var(--raise);color:var(--text);font:500 19px var(--body);user-select:text}
+
+/* ================= Routenwahl, Zwischenziele, Tempolimit ================= */
+#routeOpts{margin:10px 0 0}
+#routeOpts button{font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap;padding:0 6px;min-width:0}
+#viaList{margin-top:6px}
+#viaList li.row2{display:flex;align-items:center}
+#viaList li.row2 > button:first-child{flex:1;min-height:48px;padding:6px 4px;cursor:default}
+#viaList b{font-size:17px} #viaList small{font-size:14px}
+#viaList button.del{flex:none;width:44px;height:44px;border-radius:50%;text-align:center;padding:0;color:var(--muted)}
+.pm.via{font:700 19px/1 var(--display);background:var(--accent);color:var(--on-accent)}
+#limit{position:absolute;left:24px;bottom:104px;width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#111;border:6px solid #d81e28;
+  font:700 24px/1 var(--display);font-variant-numeric:tabular-nums;box-shadow:var(--shadow)}
+body:not(.driving) #limit{bottom:16px;left:16px}
+#speed.over{background:var(--danger);color:#fff}
+@media (max-width:560px){ #limit{left:20px;bottom:96px;width:56px;height:56px;font-size:22px} }

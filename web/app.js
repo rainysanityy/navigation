@@ -19,7 +19,7 @@ const CFG = {gpsBridge:'gps', traffic:'autobahn', simFactor:3};   // traffic: We
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const OPT = Object.assign({limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -42,6 +42,22 @@ function decode6(str){
     out.push([lon/1e6, lat/1e6]);
   }
   return out;
+}
+function encode6(coords){
+  let out = '', pl = 0, pn = 0;
+  for(const c of coords){
+    for(const [v, p] of [[Math.round(c[1]*1e6), pl], [Math.round(c[0]*1e6), pn]]){
+      let d = v - p; d = d < 0 ? ~(d << 1) : d << 1;
+      while(d >= 0x20){ out += String.fromCharCode((0x20 | (d & 0x1f)) + 63); d >>>= 5; }
+      out += String.fromCharCode(d + 63);
+    }
+    pl = Math.round(c[1]*1e6); pn = Math.round(c[0]*1e6);
+  }
+  return out;
+}
+function ago(t){
+  const m = Math.max(0, Math.round((Date.now() - t)/60000));
+  return m < 2 ? 'gerade eben' : m < 60 ? `vor ${m} min` : m < 1440 ? `vor ${Math.round(m/60)} Std` : `vor ${Math.round(m/1440)} Tagen`;
 }
 function snap(R, p, from, to){
   let best = null; const k = Math.cos(rad(p.lat));
@@ -100,7 +116,7 @@ function manSvg(m){
 const S = {
   pos:null, heading:0, speed:0, dest:null, route:null, nav:false, follow:true, sim:null,
   voice: store.get('voice', true), kbd: store.get('kbd', false),
-  fixAt:0, manual:false, mode: store.get('mode', 'auto'), theme:'dark', travel: store.get('travel', 'auto'), along:0, resume:null, snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
+  fixAt:0, manual:false, via:[], addVia:false, routes:[], routeIdx:0, altGeo:null, mode: store.get('mode', 'auto'), theme:'dark', travel: store.get('travel', 'auto'), along:0, resume:null, snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
 };
 
 /* ---------- Erscheinungsbild: folgt dem System, Farben auf Wunsch aus der Material-You-Palette ---------- */
@@ -153,8 +169,10 @@ function routeGeo(coords){ return {type:'Feature', geometry:{type:'LineString', 
 function addRouteLayers(){
   if(map.getSource('route')) return;
   map.addSource('route', {type:'geojson', data: routeGeo(S.route && S.route.coords)});
+  map.addSource('route-alt', {type:'geojson', data: S.altGeo || {type:'FeatureCollection', features:[]}});
   const first = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
   const lay = {'line-cap':'round', 'line-join':'round'};
+  map.addLayer({id:'route-alt', type:'line', source:'route-alt', layout:lay, paint:{'line-color':S.theme === 'dark' ? '#7f8aa0' : '#8a94a6', 'line-opacity':.85, 'line-width':['interpolate',['linear'],['zoom'],6,3,18,14]}}, first);
   map.addLayer({id:'route-case', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[1], 'line-width':['interpolate',['linear'],['zoom'],6,5,18,24]}}, first);
   map.addLayer({id:'route-line', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[0], 'line-width':['interpolate',['linear'],['zoom'],6,3,18,16]}}, first);
 }
@@ -174,6 +192,11 @@ function addRelief(){
     paint:{'hillshade-exaggeration':dark ? 0.45 : 0.3, 'hillshade-shadow-color':dark ? '#000000' : '#3a4a3f',
       'hillshade-highlight-color':dark ? '#5a6a82' : '#ffffff', 'hillshade-accent-color':dark ? '#000000' : '#56624b'}}, before);
 }
+function setAltLines(){
+  S.altGeo = {type:'FeatureCollection', features:S.nav ? [] : S.routes.map((r, i) => i === S.routeIdx ? null :
+    {type:'Feature', properties:{i}, geometry:{type:'LineString', coordinates:r.coords}}).filter(Boolean)};
+  const s = map && map.getSource('route-alt'); if(s) s.setData(S.altGeo);
+}
 function setRouteLine(coords){ const s = map && map.getSource('route'); if(s) s.setData(routeGeo(coords)); }
 
 async function initMap(){
@@ -190,7 +213,11 @@ async function initMap(){
   map.on('moveend', () => { if(!S.nav) store.set('view', {c: map.getCenter().toArray(), z: map.getZoom()}); });
   map.on('click', e => {
     if(S.nav) return;
-    const f = S.route ? null : poiAt(e.point);   // Geschäft, Restaurant usw. direkt aus den Kartendaten
+    if(S.routes.length > 1 && map.getLayer('route-alt')){   // Tipp auf eine graue Linie wählt diese Route
+      const alt = map.queryRenderedFeatures([[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]], {layers:['route-alt']});
+      if(alt.length){ pickRoute(alt[0].properties.i); return; }
+    }
+    const f = (S.route && !S.addVia) ? null : poiAt(e.point);   // Geschäft, Restaurant usw. direkt aus den Kartendaten
     if(f){ const p = poiPlace(f); openPick({lat:p.lat, lng:p.lon}, {name:p.name, sub:p.sub, stay:true}); }
     else openPick(e.lngLat);
   });
@@ -317,6 +344,8 @@ function renderResults(list, cap){
 function showRecents(){
   const fav = store.get('fav', {}), places = store.get('places', []);
   const favs = ['home', 'work'].filter(k => fav[k]).map(k => ({...fav[k], name:(k === 'home' ? 'Zuhause' : 'Arbeit'), sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', '), del:'f:' + k}));
+  const parked = store.get('parked', null);
+  if(parked) favs.push({name:'Geparktes Auto', sub:'Abgestellt ' + ago(parked.t), lat:parked.lat, lon:parked.lon, fav:true, park:true, del:'k:park'});
   const saved = places.map((p, i) => ({...p, fav:true, del:'p:' + i}));
   const rec = OPT.recents ? store.get('recent', []) : [], list = [...favs, ...saved, ...rec], ul = $('results'); ul._items = list;
   const chips = '<li class="chips">' + CATS.map(c => `<button data-cat="${c[0]}">${iconSvg(c[0])}${c[1]}</button>`).join('') + '</li>';
@@ -363,12 +392,15 @@ $('results').addEventListener('click', e => {
   if(b.dataset.cat){ nearby(b.dataset.cat); return; }
   if(b.dataset.del){
     const [kind, key] = b.dataset.del.split(':');
-    if(kind === 'f'){ const fav = store.get('fav', {}); delete fav[key]; store.set('fav', fav); }
+    if(kind === 'k') store.set('parked', null);
+    else if(kind === 'f'){ const fav = store.get('fav', {}); delete fav[key]; store.set('fav', fav); }
     else { const pl = store.get('places', []); pl.splice(+key, 1); store.set('places', pl); }
     showRecents(); renderPlaces(); return;
   }
   if(b.dataset.more){ $('q').value = b.dataset.more; $('qClear').hidden = false; doSearch(b.dataset.more); return; }
-  const d0 = $('results')._items[+b.dataset.i]; if(!d0) return; const d = d0.base || d0; $('q').value = d.name; $('qClear').hidden = false; closeSearch(); chooseDest(d);
+  const d0 = $('results')._items[+b.dataset.i]; if(!d0) return; const d = d0.base || d0;
+  if(d.park && !S.addVia){ S.travel = 'foot'; store.set('travel', 'foot'); }   // zum Auto geht es zu Fuß
+  $('q').value = d.name; $('qClear').hidden = false; closeSearch(); chooseDest(d);
 });
 
 /* ---------- Orte in der Nähe: Geschäfte, Restaurants usw. aus den bereits geladenen Kartendaten ---------- */
@@ -513,7 +545,8 @@ applyZoomBtns();
 /* ---------- Ziel wählen & Route ---------- */
 async function openPick(ll, ext){
   if(!map) return;
-  closeSearch(); if(S.route){ if(!ext) return; clearRoute(); }
+  closeSearch(); if(S.route && !S.addVia){ if(!ext) return; clearRoute(); }
+  $('pickGo').textContent = S.addVia ? 'Als Zwischenziel' : 'Route hierhin';
   S.pick = {name:(ext && ext.name) || 'Markierter Ort', sub:(ext && ext.sub) || ll.lat.toFixed(5) + ', ' + ll.lng.toFixed(5), lat:ll.lat, lon:ll.lng};
   pin.setLngLat([ll.lng, ll.lat]).addTo(map);
   $('pickName').textContent = S.pick.name; $('pickSub').textContent = S.pick.sub; $('pick').hidden = false;
@@ -533,7 +566,31 @@ $('pickX').onclick = () => { $('pick').hidden = true; pin.remove(); };
 $('pickGo').onclick = () => { $('pick').hidden = true; chooseDest(S.pick); };
 $('pickHere').onclick = () => { $('pick').hidden = true; pin.remove(); S.manual = true; setGps('sim', 'MANUELL'); onFix({lat:S.pick.lat, lon:S.pick.lon, speed:0, heading:null}); };
 
-async function fetchRoute(from, to, heading){
+// Route aus einer Valhalla-Antwort. Mehrere Abschnitte (Zwischenziele) werden zu einer durchgehenden Strecke verbunden.
+function buildRoute(trip){
+  const coords = [], man = [], names = [], viaIdx = [];
+  trip.legs.forEach((leg, li) => {
+    const c = decode6(leg.shape), off = coords.length ? coords.length - 1 : 0, more = li < trip.legs.length - 1;
+    for(let i = coords.length ? 1 : 0; i < c.length; i++) coords.push(c[i]);
+    for(const m of leg.maneuvers){
+      names.push(...(m.street_names || []), ...(m.begin_street_names || []));
+      const via = more && m.type >= 4 && m.type <= 6;
+      man.push({type:m.type, text:via ? 'Zwischenziel' + (S.via[li] ? ': ' + S.via[li].name : '') : m.instruction, alert:m.verbal_transition_alert_instruction,
+        pre:via ? 'Sie haben ein Zwischenziel erreicht.' : m.verbal_pre_transition_instruction,
+        begin:m.begin_shape_index + off, end:m.end_shape_index + off, time:m.time, len:m.length, exit:m.roundabout_exit_count});
+    }
+    if(more) viaIdx.push(coords.length - 1);
+  });
+  const cum = [0];
+  for(let i = 1; i < coords.length; i++) cum.push(cum[i-1] + dist({lon:coords[i-1][0], lat:coords[i-1][1]}, {lon:coords[i][0], lat:coords[i][1]}));
+  // Autobahnen auf der Route (z. B. "A 9") für die optionalen Meldungen
+  const roads = [...new Set(names.map(n => /^A\s?(\d{1,3})$/.exec(String(n).trim())).filter(Boolean).map(x => 'A' + x[1]))];
+  const suf = new Array(man.length + 1).fill(0);
+  for(let i = man.length - 1; i >= 0; i--) suf[i] = suf[i+1] + man[i].time;
+  return {coords, cum, man, suf, roads, viaAt:viaIdx.map(i => cum[i]), shape:encode6(coords), travel:S.travel, ele:null, alts:[],
+    total:cum[cum.length-1], time:trip.summary.time};
+}
+async function fetchRoute(from, to, heading, alts){
   const start = {lat:from.lat, lon:from.lon};
   if(heading != null) start.heading = Math.round(heading);
   const opts = {};
@@ -544,31 +601,29 @@ async function fetchRoute(from, to, heading){
     if(S.travel === 'offroad') opts.use_tracks = 1;   // Feld- und Waldwege einbeziehen
   }
   const costing = S.travel === 'foot' ? 'pedestrian' : 'auto';
-  const body = {locations:[start, {lat:to.lat, lon:to.lon}], costing, units:'kilometers', language:'de-DE'};
+  const body = {locations:[start, ...S.via.map(v => ({lat:v.lat, lon:v.lon})), {lat:to.lat, lon:to.lon}], costing, units:'kilometers', language:'de-DE'};
   if(Object.keys(opts).length) body.costing_options = {[costing]: opts};
+  if(alts && !S.via.length) body.alternates = 2;   // Auswahl nur ohne Zwischenziele
   const res = await fetch(CFG.routing + '/route?json=' + encodeURIComponent(JSON.stringify(body)));
   const j = await res.json();
   if(!res.ok || !j.trip) throw new Error(j.error || 'Keine Route');
-  const leg = j.trip.legs[0], coords = decode6(leg.shape), cum = [0];
-  for(let i = 1; i < coords.length; i++) cum.push(cum[i-1] + dist({lon:coords[i-1][0], lat:coords[i-1][1]}, {lon:coords[i][0], lat:coords[i][1]}));
-  const man = leg.maneuvers.map(m => ({
-    type:m.type, text:m.instruction, alert:m.verbal_transition_alert_instruction, pre:m.verbal_pre_transition_instruction,
-    begin:m.begin_shape_index, end:m.end_shape_index, time:m.time, len:m.length, exit:m.roundabout_exit_count
-  }));
-  // Autobahnen auf der Route (z. B. "A 9") für die optionalen Meldungen
-  const roads = [...new Set(leg.maneuvers.flatMap(m => [...(m.street_names || []), ...(m.begin_street_names || [])])
-    .map(n => /^A\s?(\d{1,3})$/.exec(String(n).trim())).filter(Boolean).map(x => 'A' + x[1]))];
-  const suf = new Array(man.length + 1).fill(0);
-  for(let i = man.length - 1; i >= 0; i--) suf[i] = suf[i+1] + man[i].time;
-  return {coords, cum, man, suf, roads, shape:leg.shape, travel:S.travel, ele:null, total:cum[cum.length-1], time:j.trip.summary.time};
+  const R = buildRoute(j.trip);
+  if(alts) R.alts = (j.alternates || []).map(a => { try{ return a && a.trip ? buildRoute(a.trip) : null; }catch(e){ return null; } }).filter(Boolean);
+  return R;
 }
 async function chooseDest(d){
-  S.dest = d;
+  // Im Modus „Zwischenziel hinzufügen“ wird der gewählte Ort vor das Ziel gesetzt
+  if(S.addVia && S.dest){
+    S.addVia = false;
+    if(S.via.length < 5) S.via.push({name:d.name, sub:d.sub || '', lat:d.lat, lon:d.lon}); else toast('Mehr als fünf Zwischenziele gehen nicht.');
+    d = S.dest;
+  }
+  S.addVia = false; S.dest = d;
   if(OPT.recents && !d.fav) store.set('recent', [d, ...store.get('recent', []).filter(r => r.name !== d.name || r.sub !== d.sub)].slice(0, 6));
   pin.setLngLat([d.lon, d.lat]).addTo(map);
   $('dName').textContent = d.name; $('dSub').textContent = d.sub || '';
   $('fDur').textContent = $('fDist').textContent = $('fEta').textContent = '–';
-  renderEle(null); syncTravel();
+  renderEle(null); syncTravel(); renderVia(); $('routeOpts').hidden = true;
   $('sheet').hidden = false; $('sheet').classList.toggle('withspeed', !$('speed').hidden);
   if(!S.pos){
     map.flyTo({center:[d.lon, d.lat], zoom:14});
@@ -576,18 +631,53 @@ async function chooseDest(d){
     $('sheet').hidden = true; S.dest = null; S.pendingDest = d; return;
   }
   try{
-    S.route = await fetchRoute(S.pos, d);
-    setRouteLine(S.route.coords);
-    $('fDur').textContent = fmtDur(S.route.time); $('fDist').textContent = fmtDist(S.route.total); $('fEta').textContent = fmtClock(S.route.time);
-    const b = S.route.coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(S.route.coords[0], S.route.coords[0]));
-    S.follow = false; $('locate').classList.remove('on');
-    map.fitBounds(b, {padding:{top:110, bottom:230, left:60, right:100}, pitch:0, bearing:0, duration:900});
-    loadTraffic(); loadElevation(S.route);
+    const R = await fetchRoute(S.pos, d, null, true);
+    S.routes = [R, ...R.alts]; pickRoute(0, true);
   }catch(e){ toast('Keine Route gefunden: ' + e.message); clearRoute(); }
 }
+// Eine der berechneten Routen wählen: Linie, Zahlen, Höhenprofil und Meldungen folgen
+function pickRoute(i, fit){
+  const R = S.routes[i]; if(!R || S.nav) return;
+  S.route = R; S.routeIdx = i;
+  setRouteLine(R.coords); setAltLines();
+  $('fDur').textContent = fmtDur(R.time); $('fDist').textContent = fmtDist(R.total); $('fEta').textContent = fmtClock(R.time);
+  const box = $('routeOpts'); box.hidden = S.routes.length < 2;
+  box.innerHTML = S.routes.map((r, k) => `<button role="radio" data-r="${k}" aria-checked="${k === i}">${fmtDur(r.time)} · ${fmtDist(r.total)}</button>`).join('');
+  if(fit){
+    const b = new maplibregl.LngLatBounds(R.coords[0], R.coords[0]);
+    S.routes.forEach(r => r.coords.forEach(c => b.extend(c)));
+    S.follow = false; $('locate').classList.remove('on');
+    map.fitBounds(b, {padding:{top:110, bottom:230, left:60, right:100}, pitch:0, bearing:0, duration:900});
+  }
+  loadTraffic(); loadElevation(R);
+}
+$('routeOpts').addEventListener('click', e => { const b = e.target.closest('button'); if(b) pickRoute(+b.dataset.r); });
+
+// Zwischenziele: Liste in der Routenübersicht und nummerierte Marker
+let viaMarkers = [];
+function renderVia(){
+  $('viaList').innerHTML = S.via.map((v, i) => `<li class="row2"><button data-i="${i}" disabled><b>${i + 1}. ${esc(v.name)}</b><small>Zwischenziel</small></button>` +
+    (S.nav ? '' : `<button class="del" data-via="${i}" aria-label="Zwischenziel entfernen">✕</button>`) + '</li>').join('');
+  viaMarkers.forEach(m => m.remove()); viaMarkers = [];
+  if(!map) return;
+  S.via.forEach((v, i) => {
+    const el = document.createElement('div'); el.className = 'pm via'; el.textContent = i + 1;
+    viaMarkers.push(new maplibregl.Marker({element:el}).setLngLat([v.lon, v.lat]).addTo(map));
+  });
+}
+$('viaList').addEventListener('click', e => {
+  const b = e.target.closest('button[data-via]'); if(!b || S.nav) return;
+  S.via.splice(+b.dataset.via, 1); if(S.dest) chooseDest(S.dest);
+});
+$('viaAdd').onclick = () => {
+  if(!S.dest) return;
+  S.addVia = true; $('sheet').hidden = true; $('q').value = ''; $('qClear').hidden = true;
+  toast('Zwischenziel suchen oder auf der Karte antippen.', 5000);
+};
 function clearRoute(){
   clearTraffic();
-  S.route = null; S.dest = null; setRouteLine([]); pin.remove(); $('sheet').hidden = true; $('q').value = ''; $('qClear').hidden = true;
+  S.route = null; S.dest = null; S.routes = []; S.via = []; S.addVia = false; setRouteLine([]); setAltLines(); renderVia();
+  pin.remove(); $('sheet').hidden = true; $('q').value = ''; $('qClear').hidden = true;
 }
 $('sheetX').onclick = clearRoute;
 $('goBtn').onclick = () => startNav(false);
@@ -600,6 +690,8 @@ function startNav(demo){
   document.body.classList.add('nav'); $('endBtn').classList.remove('arm'); $('barMore').hidden = true; $('barMain').setAttribute('aria-expanded', 'false');
   $('sheet').hidden = true; $('search').hidden = true; $('banner').hidden = false; $('bar').hidden = false; $('locate').classList.add('on');
   say(S.route.man[0].pre || S.route.man[0].text);
+  S.routes = [S.route]; S.routeIdx = 0; setAltLines(); renderVia(); clearLimits();
+  if(APP && APP.navStart && !demo) APP.navStart('Zielführung läuft', S.dest ? S.dest.name : '');   // läuft im Hintergrund weiter
   clearStops(); $('stopsBtn').hidden = S.travel === 'foot'; $('fEleBox').hidden = !S.route.ele;
   clearInterval(TRAFFIC.timer); TRAFFIC.timer = setInterval(loadTraffic, 5*60*1000);   // Meldungen während der Fahrt auffrischen
   if(navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { S.wake = l; }).catch(() => {});
@@ -609,16 +701,22 @@ function startNav(demo){
   }else onFix({lat:S.pos.lat, lon:S.pos.lon, speed:S.speed, heading:S.heading, acc:S.pos.acc});
 }
 function endNav(arrived){
-  const resume = arrived ? S.resume : null; S.resume = null; clearStops();
+  const wasSim = !!S.sim, at = S.pos, driving = S.travel !== 'foot';
+  clearStops(); clearLimits();
+  if(APP && APP.navStop) APP.navStop();
   if(S.sim){ clearInterval(S.sim.timer); S.sim = null; setGps(S.manual ? 'sim' : 'ok', 'MANUELL'); }
   S.nav = false; document.body.classList.remove('nav'); clearInterval(TRAFFIC.timer); TRAFFIC.said.clear();
   if(S.wake){ S.wake.release().catch(() => {}); S.wake = null; }
   $('banner').hidden = true; $('bar').hidden = true; $('search').hidden = false;
   clearRoute();
   map.easeTo({pitch:0, bearing:0, zoom:15, padding:{top:0, bottom:0, left:0, right:0}, duration:800});
-  if(arrived && resume){ toast('Zwischenstopp erreicht. Weiter zu ' + resume.name + '?', 6000); say('Zwischenstopp erreicht.'); chooseDest(resume); }
-  else if(arrived){ toast('Ziel erreicht'); say('Sie haben Ihr Ziel erreicht.'); }
+  // Parkplatz merken: nur bei echter Fahrt mit dem Auto, nur auf diesem Gerät
+  const parked = arrived && OPT.park && driving && !wasSim && !S.manual && at;
+  if(parked){ store.set('parked', {lat:at.lat, lon:at.lon, t:Date.now()}); renderPlaces(); }
+  if(arrived){ toast(parked ? 'Ziel erreicht. Parkplatz gemerkt.' : 'Ziel erreicht'); say('Sie haben Ihr Ziel erreicht.'); }
+  showSpeed();
 }
+window.navEnd = () => { if(S.nav) endNav(false); };   // „Beenden“ in der Benachrichtigung
 // Beenden braucht zwei Tipps, damit die Zielführung nicht versehentlich endet
 let endArm = null;
 $('endBtn').onclick = () => {
@@ -647,7 +745,16 @@ function guide(){
   const cur = R.man[Math.max(0, k-1)], span = R.cum[cur.end] - R.cum[cur.begin];
   const remT = (span > 0 ? Math.max(0, Math.min(1, (R.cum[cur.end] - along)/span)) : 0)*cur.time + R.suf[k];
 
+  // Zwischenziel passiert: aus der Liste nehmen, damit eine Neuberechnung nicht dorthin zurückführt
+  if(R.viaAt.length && along > R.viaAt[0] - 30){
+    R.viaAt.shift(); const done = S.via.shift(); renderVia();
+    if(done) toast('Zwischenziel erreicht: ' + done.name, 4000);
+  }
+  if(OPT.limits && !foot && along - LIMITS.at > 30000) loadLimits(along);   // alle 30 km die nächsten 40 km
+  showLimit(along);
+
   if(S.manShown !== m){ S.manShown = m; $('manIcon').innerHTML = manSvg(m); $('manText').textContent = m.text;
+    if(APP && APP.navUpdate) APP.navUpdate('Ankunft ' + fmtClock(remT), m.text);
     const nx = R.man[k+1]; $('manNext').hidden = !nx || R.cum[nx.begin] - R.cum[m.begin] > 400; if(nx){ $('nextIcon').innerHTML = manSvg(nx); $('nextText').textContent = nx.text; } }
   $('manDist').textContent = fmtDist(dTo);
   $('nEta').textContent = fmtClock(remT); $('nDur').textContent = fmtDur(remT); $('nDist').textContent = fmtDist(rest);
@@ -678,7 +785,7 @@ async function reroute(){
   try{
     const R = await fetchRoute(S.pos, S.dest, S.speed > 2 ? S.heading : null);
     if(!S.nav) return;
-    S.route = R; S.snapIdx = 0; S.off = 0; S.manShown = null; setRouteLine(R.coords); loadTraffic(); loadElevation(R); clearStops();
+    S.route = R; S.snapIdx = 0; S.off = 0; S.manShown = null; setRouteLine(R.coords); loadTraffic(); loadElevation(R); clearStops(); clearLimits();
   }catch(e){ toast('Neuberechnung fehlgeschlagen. Nächster Versuch folgt.'); }
 }
 function simTick(){
@@ -879,19 +986,54 @@ $('stopsOn').onclick = () => { OPT.stops = true; store.set('opt', OPT); loadStop
 $('stopList').addEventListener('click', e => { const b = e.target.closest('button'); const t = b && STOPS.shownList[+b.dataset.i]; if(t) showStop(t); });
 // Zwischenstopp: dorthin führen und das eigentliche Ziel merken
 async function divert(p){
-  const back = S.resume || S.dest;
+  S.via.unshift({name:p.name, sub:p.label, lat:p.lat, lon:p.lon});
   try{
-    const R = await fetchRoute(S.pos, p, S.speed > 2 ? S.heading : null);
+    const R = await fetchRoute(S.pos, S.dest, S.speed > 2 ? S.heading : null);
     if(!S.nav) return;
-    S.resume = back; S.dest = {name:p.name, sub:p.label, lat:p.lat, lon:p.lon, fav:true};
-    S.route = R; S.snapIdx = 0; S.off = 0; S.manShown = null; S.along = 0; setRouteLine(R.coords); pin.setLngLat([p.lon, p.lat]);
+    S.route = R; S.snapIdx = 0; S.off = 0; S.manShown = null; S.along = 0; setRouteLine(R.coords);
     if(S.sim){ S.sim.along = 0; S.sim.i = 0; }
-    clearStops(); loadTraffic();
-    toast('Zwischenstopp: ' + p.name, 2500); say('Route zum Zwischenstopp.');
-  }catch(e){ toast('Keine Route zum Stopp gefunden.'); }
+    clearStops(); clearLimits(); loadTraffic(); loadElevation(R); renderVia();
+    toast('Zwischenstopp: ' + p.name, 2500); say('Route über den Zwischenstopp.');
+  }catch(e){ S.via.shift(); toast('Keine Route zum Stopp gefunden.'); }
 }
 
-/* ---------- Favoriten ---------- */
+/* ---------- Tempolimit: vom Routing-Dienst, abschnittsweise für die Strecke voraus ---------- */
+const LIMITS = {segs:[], at:-Infinity, busy:false};
+function clearLimits(){ LIMITS.segs = []; LIMITS.at = -Infinity; $('limit').hidden = true; $('speed').classList.remove('over'); }
+async function loadLimits(along){
+  const R = S.route;
+  if(!OPT.limits || !S.nav || !R || S.travel === 'foot' || LIMITS.busy) return;
+  LIMITS.busy = true; LIMITS.at = along;
+  try{
+    const i0 = Math.max(0, S.snapIdx); let i1 = i0;
+    while(i1 < R.coords.length - 1 && R.cum[i1] < along + 40000) i1++;
+    if(i1 - i0 < 1) return;
+    const res = await fetch(CFG.routing + '/trace_attributes', {method:'POST', body:JSON.stringify({encoded_polyline:encode6(R.coords.slice(i0, i1 + 1)),
+      shape_format:'polyline6', costing:'auto', shape_match:'walk_or_snap', units:'kilometers',
+      filters:{attributes:['edge.speed_limit', 'edge.begin_shape_index', 'edge.end_shape_index', 'shape'], action:'include'}})});
+    if(!res.ok) throw new Error('status');
+    const j = await res.json();
+    if(R !== S.route || !S.nav) return;
+    const shape = j.shape ? decode6(j.shape) : R.coords.slice(i0, i1 + 1), segs = [];
+    const pos = k => { const c = shape[Math.max(0, Math.min(shape.length - 1, k | 0))]; const s = snap(R, {lat:c[1], lon:c[0]}, i0, Math.min(R.coords.length - 2, i1)); return R.cum[s.i] + s.t*(R.cum[s.i+1] - R.cum[s.i]); };
+    for(const e of (j.edges || [])){
+      const v = e.speed_limit === 'unlimited' ? -1 : parseInt(e.speed_limit, 10);
+      if(!isFinite(v) || v === 0 || v >= 255 || e.begin_shape_index == null || e.end_shape_index == null) continue;
+      const a = pos(e.begin_shape_index), b = pos(e.end_shape_index);
+      if(b > a) segs.push({a, b, v});
+    }
+    LIMITS.segs = segs;
+  }catch(e){ LIMITS.segs = []; }
+  finally{ LIMITS.busy = false; }
+}
+function showLimit(along){
+  const s = OPT.limits ? LIMITS.segs.find(x => along >= x.a && along < x.b) : null, el = $('limit');
+  const v = s && s.v > 0 ? s.v : 0;
+  el.hidden = !v; if(v) el.textContent = v;
+  $('speed').classList.toggle('over', !!v && S.speed*3.6 > v + 3);
+}
+
+/* ---------- Favoriten ---------- *//* ---------- Favoriten ---------- */
 // Gespeicherte Orte: Zuhause, Arbeit und eine freie Liste. Alles bleibt auf dem Gerät.
 function openSave(p){
   if(!p) return;
@@ -910,6 +1052,7 @@ $('pickSave').onclick = () => openSave(S.pick);
 $('saveHome').onclick = () => saveFav('home');
 $('saveWork').onclick = () => saveFav('work');
 $('saveX').onclick = () => { $('savePanel').hidden = true; };
+$('savePark').onclick = () => { const p = S.saving; if(!p) return; store.set('parked', {lat:p.lat, lon:p.lon, t:Date.now()}); saved('Parkplatz gemerkt'); };
 $('saveList').onclick = () => {
   const p = S.saving; if(!p) return;
   const name = ($('saveName').value.trim() || p.name).slice(0, 60);
@@ -925,10 +1068,12 @@ function renderPlaces(){
   if(fav.home) all.push({...fav.home, label:'Zuhause', icon:'home'});
   if(fav.work) all.push({...fav.work, label:'Arbeit', icon:'work'});
   store.get('places', []).forEach(p => all.push({...p, label:p.name, icon:'star'}));
+  const parked = store.get('parked', null);
+  if(parked) all.push({lat:parked.lat, lon:parked.lon, label:'Geparktes Auto', sub:'Abgestellt ' + ago(parked.t), icon:'parking', park:true});
   for(const p of all){
     if(!isFinite(p.lat) || !isFinite(p.lon)) continue;
     const el = document.createElement('div'); el.className = 'pm'; el.innerHTML = iconSvg(p.icon); el.setAttribute('role', 'button'); el.setAttribute('aria-label', p.label);
-    el.addEventListener('click', e => { e.stopPropagation(); if(!S.nav) openPick({lat:p.lat, lng:p.lon}, {name:p.label, sub:p.sub || p.name, stay:true}); });
+    el.addEventListener('click', e => { e.stopPropagation(); if(p.park && !S.nav && !S.addVia){ S.travel = 'foot'; store.set('travel', 'foot'); } if(!S.nav) openPick({lat:p.lat, lng:p.lon}, {name:p.label, sub:p.sub || p.name, stay:true}); });
     placeMarkers.push(new maplibregl.Marker({element:el}).setLngLat([p.lon, p.lat]).addTo(map));
   }
 }
@@ -960,6 +1105,7 @@ document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   if(k === 'relief') addRelief();
   if(k === 'zoomBtns') applyZoomBtns();
   if(k === 'speedo') showSpeed();
+  if(k === 'limits'){ if(OPT.limits && S.nav) loadLimits(S.along); else clearLimits(); }
   if(k === 'stops'){ if(OPT.stops && S.nav) loadStops(S.along); else clearStops(); }
   if(k === 'dynamic'){
     applyColors();
@@ -979,7 +1125,7 @@ document.querySelectorAll('.seg button[data-mode]').forEach(b => b.onclick = () 
 $('oFs').onclick = () => {
   try{ (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(syncSettings, () => {}); }catch(e){}
 };
-$('wipe').onclick = () => { store.set('recent', []); store.set('fav', {}); store.set('places', []); renderPlaces(); toast('Verlauf und gespeicherte Orte gelöscht', 2000); };
+$('wipe').onclick = () => { store.set('recent', []); store.set('fav', {}); store.set('places', []); store.set('parked', null); renderPlaces(); toast('Verlauf und gespeicherte Orte gelöscht', 2000); };
 $('uSave').onclick = async () => {
   const v = {styleDay:$('uDay').value.trim(), styleNight:$('uNight').value.trim(), routing:$('uRoute').value.trim(), photon:$('uPhoton').value.trim(), overpass:$('uOver').value.trim(), dem:$('uDem').value.trim()};
   for(const k in v) if(!okUrl(v[k])){ toast('Bitte nur vollständige https-Adressen eintragen.'); return; }
@@ -1013,6 +1159,7 @@ window.navOpenUri = function(uri){
   }
 };
 window.navBack = function(){
+  if(S.addVia){ S.addVia = false; closeSearch(); $('pick').hidden = true; if(S.dest) $('sheet').hidden = false; return true; }
   if(!$('savePanel').hidden){ $('savePanel').hidden = true; return true; }
   if(!$('settings').hidden){ $('settings').hidden = true; return true; }
   if(!$('tinfo').hidden){ $('tinfo').hidden = true; return true; }

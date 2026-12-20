@@ -38,6 +38,7 @@
 </nav>
 
 <div id="speed" class="panel" hidden><b id="spd">0</b><span>km/h</span></div>
+<div id="limit" hidden aria-label="Tempolimit"></div>
 
 <section id="pick" class="panel dock" hidden>
   <h2 id="pickName">Markierter Ort</h2><p id="pickSub"></p>
@@ -51,12 +52,14 @@
 
 <section id="sheet" class="panel dock" hidden>
   <h2 id="dName"></h2><p id="dSub"></p>
+  <ul id="viaList" class="plist"></ul>
   <div class="seg" id="travel" role="radiogroup" aria-label="Fortbewegung">
     <button role="radio" data-travel="auto">Auto</button>
     <button role="radio" data-travel="offroad">Gelände</button>
     <button role="radio" data-travel="foot">Zu Fuß</button>
   </div>
   <p id="modeNote" hidden>Gelände bezieht Feld- und Waldwege ein. Viele davon sind für Kraftfahrzeuge gesperrt: Beschilderung vor Ort beachten.</p>
+  <div class="seg" id="routeOpts" role="radiogroup" aria-label="Routen zur Auswahl" hidden></div>
   <div class="facts">
     <div><b id="fDur">–</b><span id="fDurLabel">FAHRZEIT</span></div>
     <div><b id="fDist">–</b><span>STRECKE</span></div>
@@ -72,6 +75,7 @@
     <button class="btn" id="sheetX" aria-label="Route verwerfen">✕</button>
   </div>
   <div class="row mt">
+    <button class="btn sm" id="viaAdd">Zwischenziel</button>
     <button class="btn sm" id="saveBtn">Ort speichern</button>
     <button class="btn sm" id="demoBtn">Demo-Fahrt</button>
   </div>
@@ -112,6 +116,7 @@
     <button class="btn sm pri" id="saveList">Speichern</button>
     <button class="btn sm" id="saveHome">Als Zuhause</button>
     <button class="btn sm" id="saveWork">Als Arbeit</button>
+    <button class="btn sm" id="savePark">Als Parkplatz</button>
     <button class="btn sm" id="saveX">Abbrechen</button>
   </div>
 </section>
@@ -130,6 +135,7 @@
     <button class="sw" role="switch" data-o="pois"><span>Orte auf der Karte anzeigen<small>Tankstellen, Parkplätze, Restaurants, Geschäfte usw. aus den Kartendaten.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="relief"><span>Geländerelief anzeigen<small>Schattierung aus Höhendaten. Lädt dafür Höhenkacheln von einem weiteren Dienst (Amazon-Server), der deine IP-Adresse und die Kartenausschnitte sieht.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="speedo"><span>Tempo anzeigen<small>Aktuelle Geschwindigkeit unten links, sobald du dich bewegst.</small></span><i></i></button>
+    <button class="sw" role="switch" data-o="limits"><span>Tempolimit anzeigen<small>Fragt während der Fahrt zusätzlich die Tempolimits beim Routing-Dienst ab. Angaben können fehlen oder veraltet sein.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="zoomBtns"><span>Zoom-Tasten anzeigen<small>Für Bildschirme ohne Zwei-Finger-Zoom.</small></span><i></i></button>
     <button class="sw" role="switch" id="oKbd"><span>Bildschirmtastatur<small>Eigene Tastatur für Touch-Displays ohne Systemtastatur, etwa am Mini-PC.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="secure" id="oSecure" hidden><span>Bildschirminhalt schützen<small>Keine Screenshots und keine Vorschau in der App-Übersicht.</small></span><i></i></button>
@@ -145,6 +151,7 @@
     <h3>Datenschutz</h3>
     <button class="sw" role="switch" data-o="typeahead"><span>Suchvorschläge beim Tippen<small>Sendet jede Eingabe an den Suchdienst. Aus: Suche erst mit Enter oder Lupe.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="bias"><span>Ergebnisse in meiner Nähe bevorzugen<small>Sendet deinen Standort auf etwa 10 km gerundet mit.</small></span><i></i></button>
+    <button class="sw" role="switch" data-o="park"><span>Parkplatz beim Ankommen merken<small>Speichert, wo eine Fahrt endet. Bleibt auf diesem Gerät.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="recents"><span>Letzte Ziele merken<small>Bleibt auf diesem Gerät.</small></span><i></i></button>
     <button class="btn sm mt" id="wipe">Verlauf und gespeicherte Orte löschen</button>
     <p class="info">Karte, Suche und Route kommen von den Diensten unten. Deren Betreiber sehen deine IP-Adresse, die geladenen Kartenausschnitte, deine Suchbegriffe sowie Start und Ziel jeder Route. Sonst verlässt nichts das Gerät: kein Konto, keine Statistik, keine Werbung.</p>

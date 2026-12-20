@@ -2,6 +2,7 @@ package io.github.rainysanityy.navigation;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -64,6 +65,8 @@ public class MainActivity extends Activity implements LocationListener {
     private long gpsAt;              // letzter Fix vom GPS-Empfänger selbst
     private volatile String pendingUri;
     private boolean pageReady;
+    private boolean resumed;
+    private volatile boolean navActive;   // Zielführung läuft: Standort auch im Hintergrund
 
     @Override
     protected void onCreate(Bundle state) {
@@ -122,6 +125,10 @@ public class MainActivity extends Activity implements LocationListener {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent != null && NavService.ACTION_STOP.equals(intent.getAction())) {
+            if (pageReady) web.evaluateJavascript("window.navEnd&&navEnd()", null);
+            return;
+        }
         String uri = sharedUri(intent);
         if (uri == null) return;
         if (pageReady) {
@@ -188,17 +195,22 @@ public class MainActivity extends Activity implements LocationListener {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         startLocation();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        locations.removeUpdates(this);
+        resumed = false;
+        if (!navActive) locations.removeUpdates(this);
     }
 
     @Override
     protected void onDestroy() {
+        navActive = false;
+        stopService(new Intent(this, NavService.class));
+        locations.removeUpdates(this);
         tts.shutdown();
         web.destroy();
         super.onDestroy();
@@ -396,6 +408,12 @@ public class MainActivity extends Activity implements LocationListener {
 
     /* ---------- Brücke zur Oberfläche ---------- */
 
+    private static String clip(String s) {
+        if (s == null) return "";
+        return s.length() > 160 ? s.substring(0, 160) : s;
+    }
+
+
     private class Bridge {
         @JavascriptInterface
         public void speak(String text) {
@@ -429,6 +447,43 @@ public class MainActivity extends Activity implements LocationListener {
             runOnUiThread(() -> {
                 if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            });
+        }
+
+        @JavascriptInterface
+        public void navStart(String title, String text) {
+            final String t = clip(title), x = clip(text);
+            runOnUiThread(() -> {
+                boolean located = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                if (!located) return;
+                if (Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+                }
+                try {
+                    startForegroundService(new Intent(MainActivity.this, NavService.class).putExtra("title", t).putExtra("text", x));
+                    navActive = true;
+                } catch (RuntimeException ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void navUpdate(String title, String text) {
+            if (!navActive) return;
+            try {
+                getSystemService(NotificationManager.class).notify(NavService.ID, NavService.build(MainActivity.this, clip(title), clip(text)));
+            } catch (RuntimeException ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void navStop() {
+            runOnUiThread(() -> {
+                navActive = false;
+                stopService(new Intent(MainActivity.this, NavService.class));
+                if (!resumed) locations.removeUpdates(MainActivity.this);
             });
         }
 
