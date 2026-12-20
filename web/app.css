@@ -272,3 +272,47 @@ button{transition:scale .22s var(--spring),border-radius .28s var(--spring),back
   #manIcon{width:64px;height:64px;padding:12px} #manDist{font-size:42px} .man{padding:12px 18px 10px 14px}
   #speed{width:84px;height:84px} #speed b{font-size:32px}
 }
+
+/* ================= Zielführung kompakt: mehr Karte, weniger Fläche ================= */
+.ic{stroke-width:2.4}
+#tools .ic{width:27px;height:27px}
+#results li.chips button{gap:7px;padding:0 16px 0 12px}
+#results li.chips .ic{width:21px;height:21px;stroke-width:2.2}
+.tm svg{width:23px;height:23px;stroke-width:2.4}
+.tm.closure svg{stroke-width:3.4}
+
+/* Während der Fahrt nur, was gebraucht wird */
+body.nav #zin,body.nav #zout,body.nav #setBtn,body.nav #gps:not(.sim){display:none}
+body.nav #locate.on{display:none}
+#banner{width:min(430px,calc(100% - 92px));border-radius:32px}
+.man{padding:10px 18px 10px 10px;gap:12px}
+#manIcon{width:66px;height:66px;padding:13px}
+#manDist{font-size:40px}
+#manText{font-size:17px;margin-top:1px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#manNext,#manTraffic{margin:0 8px 8px;padding:7px 13px;font-size:15px;border-radius:18px}
+body.nav #speed{width:82px;height:82px;bottom:14px;left:14px}
+body.nav #speed b{font-size:31px}
+body.nav #speed span{font-size:11px}
+
+#bar,body.driving #bar{display:block;left:auto;right:14px;bottom:14px;transform:none;width:auto;max-width:calc(100% - 124px);padding:7px;border-radius:34px}
+#barRow{display:flex;align-items:center;gap:6px}
+#barMain{display:flex;align-items:baseline;gap:12px;padding:6px 8px 6px 16px;border-radius:26px;min-height:50px;text-align:left}
+#barMain:active{scale:.97;background:var(--raise)}
+#nEta{font:700 30px/1 var(--display);color:var(--good);font-variant-numeric:tabular-nums}
+#nSum{font-size:17px;font-weight:600;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+#barMain .ic{align-self:center;width:22px;height:22px;color:var(--muted);transition:rotate .25s var(--spring)}
+#barMain[aria-expanded="true"] .ic{rotate:180deg}
+#endBtn{flex:none;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:var(--danger);color:#fff}
+#endBtn:active{scale:.9;border-radius:16px}
+#barMore{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 6px 4px 14px}
+#fEleBox{font-size:16px;color:var(--muted);font-weight:600}
+#fEleBox b{color:var(--text);font:700 20px var(--display)}
+@media (max-width:560px){
+  #manIcon{width:58px;height:58px;padding:11px} #manDist{font-size:36px} #manText{font-size:16px}
+  #nEta{font-size:26px} #nSum{font-size:15px} #barMain{gap:9px;padding-left:12px}
+  body.nav #speed{width:74px;height:74px;bottom:14px} body.nav #speed b{font-size:27px}
+  #bar,body.driving #bar{max-width:calc(100% - 104px)}
+}
+@media (max-height:420px){
+  #manIcon{width:56px;height:56px;padding:11px} #manDist{font-size:34px} .man{padding:8px 16px 8px 8px}
+}

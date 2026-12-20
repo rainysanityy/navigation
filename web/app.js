@@ -291,7 +291,7 @@ function renderResults(list, cap){
 function showRecents(){
   const fav = store.get('fav', {}), favs = ['home', 'work'].filter(k => fav[k]).map(k => ({...fav[k], name:(k === 'home' ? 'Zuhause' : 'Arbeit'), sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', ')}));
   const rec = OPT.recents ? store.get('recent', []) : [], list = [...favs, ...rec], ul = $('results'); ul._items = list;
-  const chips = '<li class="chips">' + CATS.map(c => `<button data-cat="${c[0]}">${c[1]}</button>`).join('') + '</li>';
+  const chips = '<li class="chips">' + CATS.map(c => `<button data-cat="${c[0]}">${iconSvg(c[0])}${c[1]}</button>`).join('') + '</li>';
   const row = (r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`;
   ul.innerHTML = chips + (favs.length ? '<li class="cap">Favoriten</li>' + favs.map(row).join('') : '') +
     (rec.length ? '<li class="cap">Zuletzt</li>' + rec.map((r, i) => row(r, i + favs.length)).join('') : '');
@@ -363,13 +363,34 @@ function poiAt(pt){
   }catch(e){ return null; }
 }
 // Eigene Kartenebene: farbige Plaketten je Art, in beiden Kartenstilen gleich
-const POI_STYLE = {fuel:['#1767e6', 'T'], charge:['#0a8f63', 'L'], parking:['#3558c0', 'P'], food:['#d2691e', 'E'], cafe:['#9c5f2c', 'C'], market:['#7a4fc9', 'S'],
-  bakery:['#b07a1e', 'B'], pharmacy:['#d93a40', 'A'], atm:['#3f7d3a', '€'], wc:['#52607a', 'W'], hotel:['#b0408f', 'H'], other:['#6b7890', '']};
-function poiImage(color, glyph){
+const POI_STYLE = {fuel:'#1767e6', charge:'#0a8f63', parking:'#3558c0', food:'#d2691e', cafe:'#9c5f2c', market:'#7a4fc9',
+  bakery:'#b07a1e', pharmacy:'#d93a40', atm:'#3f7d3a', wc:'#52607a', hotel:'#b0408f', other:'#6b7890'};
+// Piktogramme (24er Raster, Linienstil) für Kartenplaketten, Marker und Schnellsuche
+const ICONS = {
+  fuel:'M5 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14M4 20h11M7.5 8h4v3h-4zM14 10h1.5a2 2 0 0 1 2 2v4.2a1.6 1.6 0 0 0 3.2 0V9.2L18 6.5',
+  charge:'M13 3 6.5 13H11l-1 8 6.5-10H12z',
+  parking:'M8.5 20V4.5H13a4.5 4.5 0 0 1 0 9H8.5',
+  food:'M7 3.5v6.5a2 2 0 0 0 4 0V3.5M9 3.5v17M16.5 20.5v-17c-2 1-3 3.8-3 6.8 0 1.6 1 2.2 3 2.2',
+  cafe:'M5 9.5h11v4.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10.5h1.8a2.4 2.4 0 0 1 0 4.8H16M8.5 3.5v2.5M12.5 3.5v2.5',
+  market:'M3 4.5h2.4l2.2 9.5h9.8l1.9-6.5H6.6M9.5 19h.01M16.5 19h.01',
+  bakery:'M5 18v-5.5A4.5 4.5 0 0 1 9.5 7h5a4.5 4.5 0 0 1 4.5 5.5V18zM10 7.2v4M14 7.2v4',
+  pharmacy:'M12 5v14M5 12h14',
+  atm:'M17 6.8a6.3 6.3 0 1 0 0 10.4M5 10.5h8M5 13.5h7',
+  hotel:'M3.5 18.5v-13M3.5 14.5h17v4M20.5 14.5v-2a3 3 0 0 0-3-3H11v5M7.2 11.3h.01',
+  rest:'M5 10h14M8.5 10l-3 9M15.5 10l3 9M4 14.5h16',
+  warning:'M12 4.5 3.5 19.5h17zM12 10.5v4.5M12 17.4h.01',
+  closure:'M6 12h12'
+};
+const iconSvg = k => ICONS[k] ? `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>` : '';
+function poiImage(color, key){
   const c = document.createElement('canvas'); c.width = c.height = 44;
-  const x = c.getContext('2d');
-  x.beginPath(); x.arc(22, 22, glyph ? 18 : 9, 0, 7); x.fillStyle = color; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
-  if(glyph){ x.fillStyle = '#fff'; x.font = '700 22px Barlow, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(glyph, 22, 23.5); }
+  const x = c.getContext('2d'), small = key === 'other';
+  x.beginPath(); x.arc(22, 22, small ? 9 : 19, 0, 7); x.fillStyle = color; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke();
+  if(ICONS[key]){
+    x.translate(10, 10); x.lineWidth = 2.3; x.lineCap = 'round'; x.lineJoin = 'round'; x.stroke(new Path2D(ICONS[key]));
+  }else if(!small){
+    x.fillStyle = '#fff'; x.font = '700 15px Barlow, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('WC', 22, 23);
+  }
   return x.getImageData(0, 0, 44, 44);
 }
 function addPoiLayers(){
@@ -378,7 +399,7 @@ function addPoiLayers(){
   if(!src || !st) return;
   const font = (st.layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-font']) || {layout:{}}).layout['text-font'];
   if(!map.getLayer('nav-poi') && font){
-    for(const k in POI_STYLE) if(!map.hasImage('poi-' + k)) map.addImage('poi-' + k, poiImage(POI_STYLE[k][0], POI_STYLE[k][1]), {pixelRatio:2});
+    for(const k in POI_STYLE) if(!map.hasImage('poi-' + k)) map.addImage('poi-' + k, poiImage(POI_STYLE[k], k), {pixelRatio:2});
     const test = vals => ['any', ['in', ['coalesce', ['get', 'subclass'], ''], ['literal', vals]], ['in', ['coalesce', ['get', 'class'], ''], ['literal', vals]]];
     const icon = ['case']; CATS.forEach(c => icon.push(test(c[2]), 'poi-' + c[0])); icon.push('poi-other');
     const key = ['any', test(CATS[0][2]), test(CATS[1][2]), test(CATS[2][2])];   // Tanken, Laden, Parken schon früher zeigen
@@ -534,6 +555,7 @@ $('demoBtn').onclick = () => startNav(true);
 function startNav(demo){
   if(!S.route) return;
   S.nav = true; S.follow = true; S.snapIdx = 0; S.off = 0;
+  document.body.classList.add('nav'); $('barMore').hidden = true; $('barMain').setAttribute('aria-expanded', 'false');
   $('sheet').hidden = true; $('search').hidden = true; $('banner').hidden = false; $('bar').hidden = false; $('locate').classList.add('on');
   say(S.route.man[0].pre || S.route.man[0].text);
   clearStops(); $('stopsBtn').hidden = S.travel === 'foot'; $('fEleBox').hidden = !S.route.ele;
@@ -547,7 +569,7 @@ function startNav(demo){
 function endNav(arrived){
   const resume = arrived ? S.resume : null; S.resume = null; clearStops();
   if(S.sim){ clearInterval(S.sim.timer); S.sim = null; setGps('', 'GPS'); }
-  S.nav = false; clearInterval(TRAFFIC.timer); TRAFFIC.said.clear();
+  S.nav = false; document.body.classList.remove('nav'); clearInterval(TRAFFIC.timer); TRAFFIC.said.clear();
   if(S.wake){ S.wake.release().catch(() => {}); S.wake = null; }
   $('banner').hidden = true; $('bar').hidden = true; $('search').hidden = false;
   clearRoute();
@@ -578,7 +600,7 @@ function guide(){
   const remT = (span > 0 ? Math.max(0, Math.min(1, (R.cum[cur.end] - along)/span)) : 0)*cur.time + R.suf[k];
 
   if(S.manShown !== m){ S.manShown = m; $('manIcon').innerHTML = manSvg(m); $('manText').textContent = m.text;
-    const nx = R.man[k+1]; $('manNext').hidden = !nx; if(nx){ $('nextIcon').innerHTML = manSvg(nx); $('nextText').textContent = nx.text; } }
+    const nx = R.man[k+1]; $('manNext').hidden = !nx || R.cum[nx.begin] - R.cum[m.begin] > 400; if(nx){ $('nextIcon').innerHTML = manSvg(nx); $('nextText').textContent = nx.text; } }
   $('manDist').textContent = fmtDist(dTo);
   $('nEta').textContent = fmtClock(remT); $('nDur').textContent = fmtDur(remT); $('nDist').textContent = fmtDist(rest);
 
@@ -678,7 +700,7 @@ async function loadTraffic(){
   const seen = new Set();
   TRAFFIC.items = found.filter(t => !seen.has(t.key) && seen.add(t.key)).sort((a, b) => a.along - b.along).slice(0, 80);
   for(const t of TRAFFIC.items){
-    const el = document.createElement('div'); el.className = 'tm ' + t.kind; el.textContent = '!'; el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
+    const el = document.createElement('div'); el.className = 'tm ' + t.kind; el.innerHTML = iconSvg(t.kind === 'closure' ? 'closure' : 'warning'); el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
     el.addEventListener('click', e => { e.stopPropagation(); showTraffic(t); });
     TRAFFIC.markers.push(new maplibregl.Marker({element:el}).setLngLat([t.lon, t.lat]).addTo(map));
   }
@@ -744,7 +766,7 @@ function eleAt(e, along){
 
 /* ---------- Stopps an der Route: Tankstellen, Rastplätze, Ladestationen (nur wenn eingeschaltet) ---------- */
 const STOPS = {items:[], markers:[], at:-Infinity, busy:false, failed:false};
-const STOP_KINDS = {fuel:['Tankstelle', 'T'], charge:['Ladestation', 'L'], services:['Raststätte', 'R'], rest:['Rastplatz', 'R']};
+const STOP_KINDS = {fuel:['Tankstelle', 'fuel'], charge:['Ladestation', 'charge'], services:['Raststätte', 'food'], rest:['Rastplatz', 'rest']};
 function clearStops(){
   STOPS.markers.forEach(m => m.remove()); STOPS.markers = []; STOPS.items = []; STOPS.at = -Infinity; STOPS.failed = false; $('stops').hidden = true;
 }
@@ -781,7 +803,7 @@ async function loadStops(along){
     STOPS.markers.forEach(m => m.remove()); STOPS.markers = [];
     STOPS.items = found.sort((x, y) => x.along - y.along).slice(0, 60); STOPS.failed = false;
     for(const t of STOPS.items){
-      const el = document.createElement('div'); el.className = 'tm stop'; el.textContent = STOP_KINDS[t.kind][1]; el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
+      const el = document.createElement('div'); el.className = 'tm stop'; el.innerHTML = iconSvg(STOP_KINDS[t.kind][1]); el.setAttribute('role', 'button'); el.setAttribute('aria-label', t.label);
       el.addEventListener('click', e => { e.stopPropagation(); showStop(t); });
       STOPS.markers.push(new maplibregl.Marker({element:el}).setLngLat([t.lon, t.lat]).addTo(map));
     }
@@ -802,7 +824,8 @@ function renderStops(){
   STOPS.shownList = ahead.slice(0, 25);
   ul.innerHTML = STOPS.shownList.map((t, i) => `<li><button data-i="${i}"><b>${esc(t.name)}</b><small>${esc(t.label)} · in ${fmtDist(t.along - S.along)}</small></button></li>`).join('');
 }
-$('stopsBtn').onclick = () => { $('tinfo').hidden = true; renderStops(); $('stops').hidden = false; };
+$('barMain').onclick = () => { const open = $('barMore').hidden; $('barMore').hidden = !open; $('barMain').setAttribute('aria-expanded', open); };
+$('stopsBtn').onclick = () => { $('barMore').hidden = true; $('barMain').setAttribute('aria-expanded', 'false'); $('tinfo').hidden = true; renderStops(); $('stops').hidden = false; };
 $('stopsX').onclick = () => { $('stops').hidden = true; };
 $('stopsOn').onclick = () => { OPT.stops = true; store.set('opt', OPT); loadStops(S.along); renderStops(); };
 $('stopList').addEventListener('click', e => { const b = e.target.closest('button'); const t = b && STOPS.shownList[+b.dataset.i]; if(t) showStop(t); });

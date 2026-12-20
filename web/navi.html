@@ -30,7 +30,7 @@
 
 <nav id="tools" aria-label="Kartenwerkzeuge">
   <span id="gps">GPS</span>
-  <button id="locate" aria-label="Auf Standort zentrieren"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+  <button id="locate" aria-label="Auf Standort zentrieren"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6z"/></svg></button>
   <button id="zin" aria-label="Hineinzoomen"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button id="zout" aria-label="Herauszoomen"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
   <button id="voiceBtn" aria-label="Sprachansagen" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
@@ -78,14 +78,18 @@
 </section>
 
 <section id="bar" class="panel dock" hidden>
-  <div class="facts">
-    <div class="eta"><b id="nEta">–</b><span>ANKUNFT</span></div>
-    <div><b id="nDur">–</b><span>RESTZEIT</span></div>
-    <div><b id="nDist">–</b><span>REST</span></div>
-    <div id="fEleBox" hidden><b id="nEle">–</b><span>HÖHE</span></div>
+  <div id="barRow">
+    <button id="barMain" aria-expanded="false" aria-label="Fahrtdetails ein- oder ausblenden">
+      <b id="nEta">–</b>
+      <span id="nSum"><span id="nDur">–</span> · <span id="nDist">–</span></span>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14l5-5 5 5"/></svg>
+    </button>
+    <button id="endBtn" aria-label="Zielführung beenden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
-  <button class="btn" id="stopsBtn">Stopps</button>
-  <button class="btn stop" id="endBtn">Beenden</button>
+  <div id="barMore" hidden>
+    <span id="fEleBox" hidden>Höhe <b id="nEle">–</b></span>
+    <button class="btn sm" id="stopsBtn">Stopps an der Route</button>
+  </div>
 </section>
 
 <section id="tinfo" class="panel dock" hidden>
