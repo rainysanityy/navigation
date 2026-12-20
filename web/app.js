@@ -19,7 +19,7 @@ const CFG = {gpsBridge:'gps', traffic:'autobahn', simFactor:3};   // traffic: We
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const OPT = Object.assign({speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -229,6 +229,10 @@ function camera(p, hd){
 }
 // Hinweis-Chip nur, wenn etwas nicht stimmt: kein Standort, Demo oder von Hand gesetzt
 const GPS_OFF = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6zM4 4l16 16"/></svg>';
+function showSpeed(){
+  const on = OPT.speedo && (S.nav || S.speed*3.6 >= 5);
+  $('speed').hidden = !on; document.body.classList.toggle('driving', on);
+}
 function setGps(cls, label){
   const g = $('gps'); g.className = cls; g.hidden = cls === 'ok';
   if(cls === 'sim') g.textContent = label; else g.innerHTML = GPS_OFF;
@@ -249,8 +253,7 @@ function onFix(f){
   if(S.nav && S.route){ const g = guide(); if(g){ show = g; shd = g.hd; } }
   if(!map) return;
   movePuck(show, shd);
-  const moving = S.nav || S.speed*3.6 >= 5;
-  $('speed').hidden = !moving; document.body.classList.toggle('driving', moving);
+  showSpeed();
   $('spd').textContent = Math.round(S.speed*3.6);
   if(first && !S.nav){ S.follow = true; $('locate').classList.add('on'); map.jumpTo({center:[f.lon,f.lat], zoom:Math.max(map.getZoom(), 14.5)}); }
   else camera(show, shd);
@@ -899,6 +902,7 @@ document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   if(k === 'pois' && map) applyPois();
   if(k === 'relief') addRelief();
   if(k === 'zoomBtns') applyZoomBtns();
+  if(k === 'speedo') showSpeed();
   if(k === 'stops'){ if(OPT.stops && S.nav) loadStops(S.along); else clearStops(); }
   if(k === 'dynamic'){
     applyColors();
