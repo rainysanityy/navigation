@@ -50,10 +50,20 @@
 
 <section id="sheet" class="panel dock" hidden>
   <h2 id="dName"></h2><p id="dSub"></p>
+  <div class="seg" id="travel" role="radiogroup" aria-label="Fortbewegung">
+    <button role="radio" data-travel="auto">Auto</button>
+    <button role="radio" data-travel="offroad">Gelände</button>
+    <button role="radio" data-travel="foot">Zu Fuß</button>
+  </div>
+  <p id="modeNote" hidden>Gelände bezieht Feld- und Waldwege ein. Viele davon sind für Kraftfahrzeuge gesperrt: Beschilderung vor Ort beachten.</p>
   <div class="facts">
-    <div><b id="fDur">–</b><span>FAHRZEIT</span></div>
+    <div><b id="fDur">–</b><span id="fDurLabel">FAHRZEIT</span></div>
     <div><b id="fDist">–</b><span>STRECKE</span></div>
     <div><b id="fEta">–</b><span>ANKUNFT</span></div>
+  </div>
+  <div id="eleBox" hidden>
+    <svg id="eleSvg" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <p id="eleText"></p>
   </div>
   <p id="tLine" hidden></p>
   <div class="row">
@@ -72,13 +82,22 @@
     <div class="eta"><b id="nEta">–</b><span>ANKUNFT</span></div>
     <div><b id="nDur">–</b><span>RESTZEIT</span></div>
     <div><b id="nDist">–</b><span>REST</span></div>
+    <div id="fEleBox" hidden><b id="nEle">–</b><span>HÖHE</span></div>
   </div>
+  <button class="btn" id="stopsBtn">Stopps</button>
   <button class="btn stop" id="endBtn">Beenden</button>
 </section>
 
 <section id="tinfo" class="panel dock" hidden>
   <h2 id="tiTitle"></h2><p id="tiSub"></p><p id="tiText"></p>
-  <div class="row mt"><button class="btn" id="tiX">Schließen</button></div>
+  <div class="row mt"><button class="btn pri" id="tiGo" hidden>Hier anhalten</button><button class="btn" id="tiX">Schließen</button></div>
+</section>
+
+<section id="stops" class="panel dock" hidden>
+  <h2>Stopps an der Route</h2>
+  <p id="stopsNote"></p>
+  <ul id="stopList" class="plist"></ul>
+  <div class="row mt"><button class="btn pri" id="stopsOn" hidden>Einschalten</button><button class="btn" id="stopsX">Schließen</button></div>
 </section>
 
 <section id="settings" class="panel" hidden aria-label="Einstellungen">
@@ -92,6 +111,7 @@
     </div>
     <button class="sw" role="switch" data-o="dynamic" id="oDynamic" hidden><span>Dynamische Farben<small>Übernimmt die Farbpalette des Systems (Material You).</small></span><i></i></button>
     <button class="sw" role="switch" id="oFs"><span>Vollbild</span><i></i></button>
+    <button class="sw" role="switch" data-o="pois"><span>Orte auf der Karte anzeigen<small>Tankstellen, Parkplätze, Restaurants, Geschäfte usw. aus den Kartendaten.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="secure" id="oSecure" hidden><span>Bildschirminhalt schützen<small>Keine Screenshots und keine Vorschau in der App-Übersicht.</small></span><i></i></button>
 
     <h3>Route</h3>
@@ -99,6 +119,8 @@
     <button class="sw" role="switch" data-o="noToll"><span>Mautstraßen meiden</span><i></i></button>
     <button class="sw" role="switch" data-o="noFerry"><span>Fähren meiden</span><i></i></button>
     <button class="sw" role="switch" data-o="traffic"><span>Autobahn-Meldungen anzeigen<small>Baustellen, Sperrungen und Warnungen der Autobahn GmbH, nur deutsche Autobahnen. Sendet die Nummern der Autobahnen auf deiner Route an verkehr.autobahn.de.</small></span><i></i></button>
+
+    <button class="sw" role="switch" data-o="stops"><span>Tankstellen und Rastplätze an der Route<small>Fragt während der Zielführung einen weiteren Dienst (Overpass) ab und sendet dazu den Verlauf der nächsten 80 km deiner Route.</small></span><i></i></button>
 
     <h3>Datenschutz</h3>
     <button class="sw" role="switch" data-o="typeahead"><span>Suchvorschläge beim Tippen<small>Sendet jede Eingabe an den Suchdienst. Aus: Suche erst mit Enter oder Lupe.</small></span><i></i></button>
@@ -113,6 +135,7 @@
     <label for="uNight">Kartenstil Nacht</label><input id="uNight" type="url" autocomplete="off" spellcheck="false">
     <label for="uRoute">Routing (Valhalla)</label><input id="uRoute" type="url" autocomplete="off" spellcheck="false">
     <label for="uPhoton">Suche (Photon)</label><input id="uPhoton" type="url" autocomplete="off" spellcheck="false">
+    <label for="uOver">Stopps an der Route (Overpass)</label><input id="uOver" type="url" autocomplete="off" spellcheck="false">
     <div class="row mt"><button class="btn sm pri" id="uSave">Speichern</button><button class="btn sm" id="uReset">Standard wiederherstellen</button></div>
 
     <div id="ttsBox" hidden>

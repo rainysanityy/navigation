@@ -15,6 +15,9 @@ Ohne Konto, ohne Statistik, ohne Google-Dienste.
   Suchbegriffe sowie Start und Ziel. Alle drei lassen sich in den Einstellungen durch eigene Server ersetzen.
 - Geschäfte, Restaurants, Tankstellen usw. kommen aus den ohnehin geladenen Kartendaten: Antippen auf der Karte und die
   Schnellsuche „in der Nähe“ lösen keine zusätzliche Anfrage aus.
+- Stopps an der Route (Tankstellen, Rastplätze, Ladestationen) sind standardmäßig aus. Eingeschaltet geht der Verlauf
+  der nächsten 80 km an den Overpass-Dienst (`overpass-api.de`, in den Einstellungen änderbar).
+- Das Höhenprofil für „Gelände“ und „Zu Fuß“ kommt vom ohnehin genutzten Routing-Dienst.
 - Autobahn-Meldungen (Baustellen, Sperrungen, Warnungen der Autobahn GmbH) sind standardmäßig aus. Eingeschaltet
   gehen nur die Nummern der Autobahnen auf der Route an `verkehr.autobahn.de`, über eine feste Weiterleitung in App bzw. `server.py`.
 - Kartenbibliothek (MapLibre GL JS) und Schriften (Barlow) liegen im Paket, es wird nichts von CDNs geladen.
