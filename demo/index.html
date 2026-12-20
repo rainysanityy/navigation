@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kurs Navigation Demo</title>
+<meta name="claude:search" content="Demo einer Auto-Navigationsoberfläche namens Kurs. Eine simulierte Fahrt durch einen erfundenen Stadtplan zeigt Abbiegehinweise, Restzeit, Ankunftszeit und Tempo in einer geneigten Kartenansicht. Tag- und Nachtansicht lassen sich umschalten, die Fahrt lässt sich pausieren und neu starten. Car navigation UI demo, turn-by-turn, Navi, GPS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* Kurs: Vollbildkarte, schwebende Glasflächen, Schilder-Typografie (Barlow), Blau als Leitfarbe der Route */
+:root{
+  --bg:#e8ecf2; --panel:rgba(255,255,255,.95); --raise:rgba(16,24,40,.06); --line:rgba(16,24,40,.12);
+  --text:#121a28; --muted:#5a6a82; --accent:#1767e6; --accent-deep:#0f4bb0; --on-accent:#fff;
+  --good:#12995c; --warn:#b97400; --danger:#d93a40; --shadow:0 8px 24px rgba(20,30,50,.22);
+  --display:"Barlow Semi Condensed","DIN Alternate","Arial Narrow",system-ui,sans-serif;
+  --body:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1420; --panel:rgba(17,25,39,.93); --raise:rgba(255,255,255,.07); --line:rgba(255,255,255,.1);
+  --text:#eef3fb; --muted:#93a1b8; --accent:#3d8bff; --accent-deep:#1b4fb8;
+  --good:#35d08a; --warn:#ffb020; --danger:#ff5d62; --shadow:0 10px 30px rgba(0,0,0,.45); color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0e1420; --panel:rgba(17,25,39,.93); --raise:rgba(255,255,255,.07); --line:rgba(255,255,255,.1);
+  --text:#eef3fb; --muted:#93a1b8; --accent:#3d8bff; --accent-deep:#1b4fb8;
+  --good:#35d08a; --warn:#ffb020; --danger:#ff5d62; --shadow:0 10px 30px rgba(0,0,0,.45); color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--text);font:500 17px/1.3 var(--body);-webkit-tap-highlight-color:transparent;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+svg{display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.panel{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.ic{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+</style>
+</head>
+<body>
+
+<style>
+#stage{position:absolute;inset:0;overflow:hidden;background:var(--bg)}
+#map{position:absolute;display:block}
+#haze{position:absolute;left:0;right:0;top:0;height:30%;background:linear-gradient(var(--bg) 10%,transparent);pointer-events:none}
+</style>
+<div id="stage"><canvas id="map" aria-label="Kartenansicht der Demo-Fahrt"></canvas><div id="haze"></div></div>
+
+<style>
+#banner{left:16px;top:16px;width:min(480px,calc(100% - 104px));background:var(--accent-deep);border-color:transparent;color:var(--on-accent);overflow:hidden}
+.man{display:flex;align-items:center;gap:16px;padding:16px 20px}
+#manIcon{width:76px;height:76px;flex:none}
+#manIcon svg,#nextIcon svg{width:100%;height:100%}
+#manDist{font:700 46px/1 var(--display);font-variant-numeric:tabular-nums}
+#manText{font-size:19px;margin-top:6px;overflow-wrap:anywhere}
+#manNext{display:flex;align-items:center;gap:10px;padding:9px 20px;background:rgba(0,0,0,.22);font-size:16px}
+#nextIcon{width:26px;height:26px;flex:none}
+#nextText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:560px){#manIcon{width:56px;height:56px}#manDist{font-size:36px}#manText{font-size:17px}.man{gap:12px;padding:14px 16px}}
+</style>
+<section id="banner" class="panel" aria-live="polite">
+  <div class="man"><div id="manIcon"></div><div><div id="manDist">350 m</div><div id="manText">Links abbiegen auf Lindenallee</div></div></div>
+  <div id="manNext"><span>Danach</span><div id="nextIcon"></div><span id="nextText">Rechts abbiegen auf Marktstraße</span></div>
+</section>
+
+<style>
+#tools{position:absolute;right:16px;top:16px;display:flex;flex-direction:column;gap:10px;align-items:center}
+#tools button{width:56px;height:56px;border-radius:18px;display:grid;place-items:center;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+#tools button:active{transform:scale(.95)}
+#tools button[aria-pressed="false"]{color:var(--muted)}
+#chip{font:600 12px var(--body);letter-spacing:.06em;padding:5px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--warn);display:flex;gap:6px;align-items:center}
+#chip::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+</style>
+<nav id="tools" aria-label="Werkzeuge">
+  <span id="chip">DEMO</span>
+  <button id="themeBtn" aria-label="Tag- und Nachtansicht wechseln"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+  <button id="voiceBtn" aria-label="Sprachansagen" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
+  <button id="againBtn" aria-label="Fahrt neu starten"><svg class="ic" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v5h5"/></svg></button>
+</nav>
+
+<style>
+#speed{left:16px;bottom:16px;width:92px;height:92px;border-radius:50%;display:grid;place-content:center;text-align:center}
+#speed b{font:700 38px/1 var(--display);font-variant-numeric:tabular-nums}
+#speed span{font-size:12px;color:var(--muted);letter-spacing:.06em}
+#bar{right:16px;bottom:16px;width:min(560px,calc(100% - 140px));padding:16px 18px;display:flex;align-items:center;gap:18px}
+.facts{display:flex;gap:20px;flex:1;flex-wrap:wrap}
+.facts div{display:flex;flex-direction:column}
+.facts b{font:700 30px/1 var(--display);font-variant-numeric:tabular-nums}
+.facts span{font-size:13px;color:var(--muted);letter-spacing:.05em;margin-top:4px}
+.facts .eta b{color:var(--good)}
+.btn{height:58px;padding:0 22px;border-radius:16px;font-weight:600;font-size:18px;background:var(--raise);display:inline-flex;align-items:center;justify-content:center}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:var(--accent);color:var(--on-accent)}
+#note{left:16px;bottom:124px;padding:6px 12px;border-radius:12px;font-size:13px;color:var(--muted);max-width:calc(100% - 32px)}
+#done{left:50%;top:50%;transform:translate(-50%,-50%);padding:24px;text-align:center;width:min(360px,calc(100% - 32px))}
+#done h2{font:700 34px/1.1 var(--display);text-wrap:balance}
+#done p{color:var(--muted);margin:6px 0 18px}
+@media (max-width:560px){
+  #bar{left:16px;width:auto;padding:14px;gap:12px}
+  #speed{bottom:112px;width:72px;height:72px} #speed b{font-size:28px}
+  #note{bottom:196px}
+  .facts{gap:14px} .facts b{font-size:24px} .btn{padding:0 14px;font-size:16px}
+}
+</style>
+<div id="note" class="panel">Erfundener Stadtplan, keine echten Kartendaten</div>
+<div id="speed" class="panel"><b id="spd">0</b><span>km/h</span></div>
+<section id="bar" class="panel">
+  <div class="facts">
+    <div class="eta"><b id="nEta">–</b><span>ANKUNFT</span></div>
+    <div><b id="nDur">–</b><span>RESTZEIT</span></div>
+    <div><b id="nDist">–</b><span>REST</span></div>
+  </div>
+  <button class="btn" id="pauseBtn">Pause</button>
+</section>
+<section id="done" class="panel" hidden>
+  <h2>Ziel erreicht</h2><p>Café Morgenrot, Am Stadtpark</p>
+  <button class="btn pri" id="redoBtn">Noch einmal fahren</button>
+</section>
+
+<script>
+/* ---------- Erfundene Stadt (Meter, x nach Osten, y nach Norden) ---------- */
+const XS = [-500,-250,0,250,500,750,1000,1250,1500,1750], YS = [0,200,400,600,800,1000,1200,1400];
+const VNAMES = {0:'Westufer', 250:'Mühlgasse', 500:'Lindenallee', 750:'Am Stadtpark', 1000:'Bergweg', 1250:'Ostring'};
+const HNAMES = {0:'Hafenstraße', 200:'Gerbergasse', 400:'Marktstraße', 600:'Rosenweg', 800:'Schillerstraße', 1000:'Nordring'};
+const MAJOR = new Set(['Marktstraße', 'Lindenallee', 'Nordring']);
+const PARK = [510, 812, 738, 988];
+const ROUTE = [[125,0],[500,0],[500,400],[1000,400],[1000,800],[750,800],[750,1000]];
+const MAN = [
+  {at:375,  type:'left',  text:'Links abbiegen auf Lindenallee'},
+  {at:775,  type:'right', text:'Rechts abbiegen auf Marktstraße'},
+  {at:1275, type:'left',  text:'Links abbiegen auf Bergweg'},
+  {at:1675, type:'left',  text:'Links abbiegen auf Schillerstraße'},
+  {at:1925, type:'right', text:'Rechts abbiegen auf Am Stadtpark'},
+  {at:2125, type:'dest',  text:'Ziel: Café Morgenrot'}
+];
+const CUM = [0]; for(let i = 1; i < ROUTE.length; i++) CUM.push(CUM[i-1] + Math.hypot(ROUTE[i][0]-ROUTE[i-1][0], ROUTE[i][1]-ROUTE[i-1][1]));
+const TOTAL = CUM[CUM.length-1];
+
+// Gebäude mit festem Zufall, damit die Stadt bei jedem Laden gleich aussieht
+let seed = 7; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+const BUILD = [];
+for(let i = 0; i < XS.length-1; i++) for(let j = 0; j < YS.length-1; j++){
+  if(XS[i] === 500 && YS[j] === 800) continue;
+  const x0 = XS[i]+20, x1 = XS[i+1]-20, y0 = YS[j]+18, y1 = YS[j+1]-18, cols = 2 + (rnd() > .5), rows = 2;
+  const w = (x1-x0)/cols, h = (y1-y0)/rows;
+  for(let c = 0; c < cols; c++) for(let r = 0; r < rows; r++){
+    if(rnd() < .14) continue;
+    const p = 5 + rnd()*10;
+    BUILD.push([x0+c*w+p, y0+r*h+p, w-2*p, h-2*p, rnd() > .5 ? 1 : 0]);
+  }
+}
+
+const THEMES = {
+  light:{land:'#eef0ea', water:'#a9cbee', park:'#cfe5c0', b:['#dcdcd4','#e4dfd3'], case:'#c8ccd2', road:'#ffffff', major:'#ffe9a8', label:'#4e5968', halo:'#ffffff', route:'#1f74f0', rcase:'#0d47a8'},
+  dark: {land:'#141b28', water:'#0d2a47', park:'#16332b', b:['#1c2535','#202a3c'], case:'#0b101a', road:'#2e3a50', major:'#40506c', label:'#a8b5c9', halo:'#0e1420', route:'#4a94ff', rcase:'#0c3a94'}
+};
+const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+
+/* ---------- Anzeige-Helfer ---------- */
+const $ = id => document.getElementById(id), rad = d => d*Math.PI/180;
+function fmtDist(m){
+  if(m < 15) return 'Jetzt';
+  if(m < 1000){ const s = m < 100 ? 10 : 50; return Math.max(s, Math.round(m/s)*s) + ' m'; }
+  const km = m/1000; return (km < 10 ? km.toFixed(1).replace('.', ',') : Math.round(km)) + ' km';
+}
+function fmtDur(s){ const m = Math.max(1, Math.round(s/60)); return m + ' min'; }
+function fmtClock(s){ return new Date(Date.now()+s*1000).toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}); }
+const ARROWS = {
+  turn:'<path d="M16 42V24a6 6 0 0 1 6-6h14"/><path d="M28 10l8 8-8 8"/>',
+  dest:'<path d="M24 43s13-12 13-23a13 13 0 1 0-26 0c0 11 13 23 13 23z"/><circle cx="24" cy="20" r="4.5"/>'
+};
+function manSvg(m){
+  return `<svg viewBox="0 0 48 48" aria-hidden="true"><g ${m.type === 'left' ? 'transform="translate(48,0) scale(-1,1)"' : ''} fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">${ARROWS[m.type === 'dest' ? 'dest' : 'turn']}</g></svg>`;
+}
+let voice = false;
+function say(t){ if(!voice || !('speechSynthesis' in window)) return; try{ const u = new SpeechSynthesisUtterance(t); u.lang = 'de-DE'; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){} }
+
+/* ---------- Leinwand ---------- */
+const cv = $('map'), ctx = cv.getContext('2d');
+let W, H, OY, Z, dpr;
+function resize(){
+  const vw = innerWidth, vh = innerHeight;
+  dpr = Math.min(1.5, devicePixelRatio || 1);
+  W = Math.round(vw*2.1); H = Math.round(vh*2.25); OY = Math.round(vh*1.75);
+  cv.width = W*dpr; cv.height = H*dpr;
+  cv.style.cssText = `width:${W}px;height:${H}px;left:${(vw-W)/2}px;top:${vh*.68-OY}px;transform-origin:50% ${OY}px;transform:perspective(${vh*1.4}px) rotateX(38deg)`;
+  Z = Math.max(.9, Math.min(1.6, vh/600));
+}
+addEventListener('resize', () => { resize(); draw(); });
+
+function posAt(along){
+  let i = 0; while(i < ROUTE.length-2 && CUM[i+1] <= along) i++;
+  const a = ROUTE[i], b = ROUTE[i+1], t = Math.min(1, (along-CUM[i])/(CUM[i+1]-CUM[i]));
+  return {x:a[0]+t*(b[0]-a[0]), y:a[1]+t*(b[1]-a[1]), hd:Math.atan2(b[0]-a[0], b[1]-a[1])*180/Math.PI, i};
+}
+const st = {along:0, v:0, hd:90, run:true, done:false, last:0, shown:null};
+
+function label(text, x, y, vertical, C){
+  ctx.save(); ctx.translate(x, y); ctx.scale(1/Z, -1/Z);
+  let rot = vertical ? -90 : 0; if(Math.cos(rad(rot - st.hd)) < 0) rot += 180;
+  ctx.rotate(rad(rot));
+  ctx.font = '600 15px Barlow, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4; ctx.strokeStyle = C.halo; ctx.lineJoin = 'round'; ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = C.label; ctx.fillText(text, 0, 0); ctx.restore();
+}
+function line(pts, color, width){ ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); }
+
+function draw(){
+  const C = THEMES[isDark() ? 'dark' : 'light'], p = posAt(st.along);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = C.land; ctx.fillRect(0, 0, W, H);
+  ctx.translate(W/2, OY); ctx.rotate(-rad(st.hd)); ctx.scale(Z, -Z); ctx.translate(-p.x, -p.y);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // Fluss
+  ctx.beginPath(); for(let x = -900; x <= 2200; x += 50) ctx.lineTo(x, -120 + Math.sin(x/170)*22); ctx.strokeStyle = C.water; ctx.lineWidth = 90; ctx.stroke();
+  // Park und Gebäude
+  ctx.fillStyle = C.park; ctx.beginPath(); ctx.roundRect(PARK[0], PARK[1], PARK[2]-PARK[0], PARK[3]-PARK[1], 14); ctx.fill();
+  for(const b of BUILD){ ctx.fillStyle = C.b[b[4]]; ctx.fillRect(b[0], b[1], b[2], b[3]); }
+  // Straßen
+  const x0 = XS[0], x1 = XS[XS.length-1], y0 = YS[0], y1 = YS[YS.length-1];
+  const roads = [...YS.map(y => ({pts:[[x0,y],[x1,y]], name:HNAMES[y]})), ...XS.map(x => ({pts:[[x,y0],[x,y1]], name:VNAMES[x], v:true}))];
+  for(const r of roads) line(r.pts, C.case, MAJOR.has(r.name) ? 24 : 17);
+  for(const r of roads) line(r.pts, MAJOR.has(r.name) ? C.major : C.road, MAJOR.has(r.name) ? 19 : 13);
+  // Route ab der aktuellen Position
+  const rest = [[p.x, p.y], ...ROUTE.slice(p.i+1)];
+  line(rest, C.rcase, 15); line(rest, C.route, 10);
+  // Straßennamen
+  for(const r of roads){ if(!r.name) continue;
+    for(let k = 125; k < 1500; k += 500) r.v ? label(r.name, r.pts[0][0], k - 25, true, C) : label(r.name, k, r.pts[0][1], false, C); }
+  // Ziel
+  const d = ROUTE[ROUTE.length-1];
+  ctx.save(); ctx.translate(d[0], d[1]); ctx.scale(1/Z, -1/Z); ctx.rotate(rad(st.hd));
+  ctx.fillStyle = '#e8454b'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, -30, 16, Math.PI*.85, Math.PI*.15); ctx.lineTo(0, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -30, 6, 0, 7); ctx.fill(); ctx.restore();
+  // Fahrzeug
+  ctx.save(); ctx.translate(p.x, p.y); ctx.scale(1/Z, -1/Z); ctx.rotate(rad(p.hd));
+  ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 10; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 24, 0, 7); ctx.fill(); ctx.shadowBlur = 0;
+  ctx.fillStyle = '#2f7df6'; ctx.beginPath(); ctx.arc(0, 0, 19, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(9, 10); ctx.lineTo(0, 4); ctx.lineTo(-9, 10); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+
+/* ---------- Fahrt ---------- */
+function hud(){
+  const k = Math.max(0, MAN.findIndex(m => m.at > st.along + .01)), m = MAN[k < 0 ? MAN.length-1 : k], dTo = Math.max(0, m.at - st.along), rest = TOTAL - st.along;
+  if(st.shown !== m){
+    st.shown = m; $('manIcon').innerHTML = manSvg(m); $('manText').textContent = m.text;
+    const nx = MAN[MAN.indexOf(m)+1]; $('manNext').hidden = !nx; if(nx){ $('nextIcon').innerHTML = manSvg(nx); $('nextText').textContent = nx.text; }
+  }
+  $('manDist').textContent = fmtDist(dTo);
+  $('nEta').textContent = fmtClock(rest/11); $('nDur').textContent = fmtDur(rest/11); $('nDist').textContent = fmtDist(rest);
+  $('spd').textContent = Math.round(st.v*3.6);
+  if(!m.near && dTo <= 45){ m.near = m.far = true; say(m.text); }
+  else if(!m.far && dTo <= 250 && dTo > 90){ m.far = true; say('In ' + fmtDist(dTo).replace(' m', ' Metern') + ': ' + m.text); }
+}
+function frame(now){
+  const dt = Math.min(.1, (now - st.last)/1000 || 0); st.last = now;
+  if(st.run && !st.done){
+    const p = posAt(st.along), toVertex = CUM[p.i+1] - st.along, fromVertex = st.along - CUM[p.i];
+    const target = (toVertex < 55 || (fromVertex < 12 && p.i > 0)) ? 6.5 : 13.9;
+    st.v += (target - st.v)*Math.min(1, dt*1.6);
+    st.along = Math.min(TOTAL, st.along + st.v*dt*1.6);
+    const dh = ((p.hd - st.hd + 540) % 360) - 180; st.hd += dh*Math.min(1, dt*3.2);
+    if(st.along >= TOTAL){ st.done = true; st.v = 0; $('done').hidden = false; say('Sie haben Ihr Ziel erreicht.'); st.auto = setTimeout(restart, 7000); }
+    hud();
+  }
+  draw(); requestAnimationFrame(frame);
+}
+function restart(){
+  clearTimeout(st.auto); Object.assign(st, {along:0, v:0, hd:90, done:false, run:true, shown:null});
+  MAN.forEach(m => { m.near = m.far = false; }); $('done').hidden = true; $('pauseBtn').textContent = 'Pause'; hud();
+}
+$('pauseBtn').onclick = () => { if(st.done) return restart(); st.run = !st.run; $('pauseBtn').textContent = st.run ? 'Pause' : 'Weiter'; };
+$('againBtn').onclick = $('redoBtn').onclick = restart;
+$('themeBtn').onclick = () => { document.documentElement.dataset.theme = isDark() ? 'light' : 'dark'; };
+$('voiceBtn').onclick = () => { voice = !voice; $('voiceBtn').setAttribute('aria-pressed', voice); if(voice) say('Sprachansagen an'); else if(window.speechSynthesis) speechSynthesis.cancel(); };
+
+resize(); hud();
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){ st.run = false; $('pauseBtn').textContent = 'Start'; }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
