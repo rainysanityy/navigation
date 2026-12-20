@@ -144,3 +144,8 @@ body.driving .dock,.dock.withspeed{left:auto;right:16px;transform:none;width:min
 #tLine{color:var(--warn);font-weight:600;margin:0 0 12px}
 #tinfo{z-index:4;max-height:70%;overflow-y:auto}
 #tiText{white-space:pre-line;margin-top:10px;color:var(--text);font-weight:400;font-size:16px}
+/* Orte in der Nähe */
+#results li.chips{display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px 8px}
+#results li.chips button{display:inline-flex;align-items:center;width:auto;min-height:44px;padding:0 15px;border-radius:99px;background:var(--raise);font-weight:600;font-size:16px}
+#results li.chips button:active{background:var(--accent);color:var(--on-accent)}
+#results button.more{color:var(--accent);font-weight:600;min-height:52px}

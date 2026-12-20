@@ -161,10 +161,15 @@ async function initMap(){
   const last = store.get('view', {c:[10.45,51.16], z:5.3});
   map = new maplibregl.Map({container:'map', style: await styleFor(S.theme), center:last.c, zoom:last.z, attributionControl:false, maxPitch:65});
   map.addControl(new maplibregl.AttributionControl({compact:true}), 'bottom-right');
-  map.on('style.load', addRouteLayers);
+  map.on('style.load', () => { addRouteLayers(); addPoiLayers(); });
   map.on('dragstart', () => { S.follow = false; $('locate').classList.remove('on'); });
   map.on('moveend', () => { if(!S.nav) store.set('view', {c: map.getCenter().toArray(), z: map.getZoom()}); });
-  map.on('click', e => { if(!S.nav) openPick(e.lngLat); });
+  map.on('click', e => {
+    if(S.nav) return;
+    const f = S.route ? null : poiAt(e.point);   // Geschäft, Restaurant usw. direkt aus den Kartendaten
+    if(f){ const p = poiPlace(f); openPick({lat:p.lat, lng:p.lon}, {name:p.name, sub:p.sub, stay:true}); }
+    else openPick(e.lngLat);
+  });
 
   const pe = document.createElement('div'); pe.className = 'puck';
   pe.innerHTML = '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#fff"/><circle class="pk" cx="23" cy="23" r="17"/><path class="pa" d="M23 11l8 20-8-5-8 5z"/></svg>';
@@ -266,8 +271,9 @@ function renderResults(list, cap){
 function showRecents(){
   const fav = store.get('fav', {}), favs = ['home', 'work'].filter(k => fav[k]).map(k => ({...fav[k], name:(k === 'home' ? 'Zuhause' : 'Arbeit'), sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', ')}));
   const rec = OPT.recents ? store.get('recent', []) : [], list = [...favs, ...rec], ul = $('results'); ul._items = list;
+  const chips = '<li class="chips">' + CATS.map(c => `<button data-cat="${c[0]}">${c[1]}</button>`).join('') + '</li>';
   const row = (r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`;
-  ul.innerHTML = (favs.length ? '<li class="cap">Favoriten</li>' + favs.map(row).join('') : '') +
+  ul.innerHTML = chips + (favs.length ? '<li class="cap">Favoriten</li>' + favs.map(row).join('') : '') +
     (rec.length ? '<li class="cap">Zuletzt</li>' + rec.map((r, i) => row(r, i + favs.length)).join('') : '');
 }
 async function doSearch(q){
@@ -303,8 +309,80 @@ $('qGo').onclick = submitSearch;
 $('qClear').onclick = () => { $('q').value = ''; onQuery(); $('q').focus(); };
 $('results').addEventListener('click', e => {
   const b = e.target.closest('button'); if(!b) return;
-  const d = $('results')._items[+b.dataset.i]; if(!d) return; $('q').value = d.name; $('qClear').hidden = false; closeSearch(); chooseDest(d);
+  if(b.dataset.cat){ nearby(b.dataset.cat); return; }
+  if(b.dataset.more){ $('q').value = b.dataset.more; $('qClear').hidden = false; doSearch(b.dataset.more); return; }
+  const d0 = $('results')._items[+b.dataset.i]; if(!d0) return; const d = d0.base || d0; $('q').value = d.name; $('qClear').hidden = false; closeSearch(); chooseDest(d);
 });
+
+/* ---------- Orte in der Nähe: Geschäfte, Restaurants usw. aus den bereits geladenen Kartendaten ---------- */
+const CATS = [
+  ['fuel', 'Tanken', ['fuel'], 'Tankstelle'], ['charge', 'Laden', ['charging_station'], 'Ladestation'], ['parking', 'Parken', ['parking'], 'Parkplatz'],
+  ['food', 'Essen', ['restaurant', 'fast_food', 'food_court'], 'Restaurant'], ['cafe', 'Café', ['cafe', 'ice_cream'], 'Café'],
+  ['market', 'Supermarkt', ['supermarket', 'convenience', 'grocery'], 'Supermarkt'], ['bakery', 'Bäckerei', ['bakery'], 'Bäckerei'],
+  ['pharmacy', 'Apotheke', ['pharmacy'], 'Apotheke'], ['atm', 'Geld', ['atm', 'bank'], 'Geldautomat'], ['wc', 'WC', ['toilets'], 'Toilette'],
+  ['hotel', 'Hotel', ['hotel', 'motel', 'guest_house', 'hostel', 'lodging'], 'Hotel']
+];
+const POI_DE = {fuel:'Tankstelle', charging_station:'Ladestation', parking:'Parkplatz', restaurant:'Restaurant', fast_food:'Imbiss', food_court:'Imbiss',
+  cafe:'Café', ice_cream:'Eisdiele', supermarket:'Supermarkt', convenience:'Kiosk', grocery:'Lebensmittel', bakery:'Bäckerei', butcher:'Metzgerei',
+  pharmacy:'Apotheke', atm:'Geldautomat', bank:'Bank', toilets:'WC', hotel:'Hotel', motel:'Motel', guest_house:'Pension', hostel:'Hostel', lodging:'Unterkunft',
+  bar:'Bar', pub:'Kneipe', beer:'Kneipe', biergarten:'Biergarten', hospital:'Krankenhaus', doctors:'Arztpraxis', dentist:'Zahnarzt', post:'Post', post_office:'Post',
+  police:'Polizei', school:'Schule', college:'Hochschule', library:'Bibliothek', cinema:'Kino', theatre:'Theater', museum:'Museum', attraction:'Sehenswürdigkeit',
+  park:'Park', playground:'Spielplatz', shop:'Geschäft', clothing_store:'Bekleidung', clothes:'Bekleidung', hardware:'Baumarkt', doityourself:'Baumarkt',
+  car:'Autohaus', car_repair:'Werkstatt', car_wash:'Waschanlage', hairdresser:'Friseur', bus:'Bushaltestelle', railway:'Bahnhof', station:'Bahnhof',
+  place_of_worship:'Kirche', stadium:'Stadion', swimming:'Schwimmbad', campsite:'Campingplatz', laundry:'Wäscherei', town_hall:'Rathaus'};
+function poiSource(){ try{ const s = map.getStyle().sources; return Object.keys(s).find(k => s[k].type === 'vector'); }catch(e){ return null; } }
+function poiPlace(f){
+  const p = f.properties || {}, c = f.geometry.coordinates;
+  const label = POI_DE[p.subclass] || POI_DE[p.class] || String(p.subclass || p.class || 'Ort').replace(/_/g, ' ').slice(0, 40);
+  return {name:String(p.name || p['name:latin'] || label).slice(0, 120), sub:label, lat:c[1], lon:c[0]};
+}
+function poiAt(pt){
+  try{
+    return map.queryRenderedFeatures([[pt.x - 14, pt.y - 14], [pt.x + 14, pt.y + 14]])
+      .find(f => f.sourceLayer === 'poi' && f.geometry.type === 'Point' && f.properties && f.properties.name) || null;
+  }catch(e){ return null; }
+}
+// Zeigt der Kartenstil selbst keine Orte (z. B. der Nachtstil), kommen eigene Beschriftungen dazu
+function addPoiLayers(){
+  let st; try{ st = map.getStyle(); }catch(e){ return; }
+  const src = poiSource();
+  if(!src || map.getLayer('nav-poi') || st.layers.some(l => l['source-layer'] === 'poi')) return;
+  const font = (st.layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-font']) || {layout:{}}).layout['text-font'];
+  if(!font) return;
+  const dark = S.theme === 'dark';
+  map.addLayer({id:'nav-poi-dot', type:'circle', source:src, 'source-layer':'poi', minzoom:16, filter:['has', 'name'],
+    paint:{'circle-radius':3.5, 'circle-color':dark ? '#93a1b8' : '#5a6a82', 'circle-stroke-width':1, 'circle-stroke-color':dark ? '#0e1420' : '#ffffff'}});
+  map.addLayer({id:'nav-poi', type:'symbol', source:src, 'source-layer':'poi', minzoom:15, filter:['has', 'name'],
+    layout:{'text-field':['get', 'name'], 'text-font':font, 'text-size':12, 'text-anchor':'top', 'text-offset':[0, 0.7], 'text-padding':6, 'symbol-sort-key':['get', 'rank']},
+    paint:{'text-color':dark ? '#b9c4d6' : '#4e5968', 'text-halo-color':dark ? '#0e1420' : '#ffffff', 'text-halo-width':1.5}});
+}
+async function nearby(cat){
+  const c = CATS.find(x => x[0] === cat), src = map && poiSource(), ul = $('results');
+  $('q').blur(); $('osk').hidden = true;
+  if(!c || !src){ ul.innerHTML = '<li class="cap">Die Karte ist noch nicht geladen</li>'; return; }
+  ul._items = []; ul.innerHTML = '<li class="cap">Suche im Kartenausschnitt …</li>';
+  // Orte stecken erst ab Zoom 14 vollständig in den Kartendaten
+  if(map.getZoom() < 14){
+    S.follow = false; $('locate').classList.remove('on');
+    map.jumpTo({center: S.pos ? [S.pos.lon, S.pos.lat] : map.getCenter(), zoom:14, pitch:0, bearing:0});
+    await new Promise(r => { const t = setTimeout(r, 7000); map.once('idle', () => { clearTimeout(t); r(); }); });
+  }else if(!map.areTilesLoaded()){
+    await new Promise(r => { const t = setTimeout(r, 7000); map.once('idle', () => { clearTimeout(t); r(); }); });
+  }
+  let feats = []; try{ feats = map.querySourceFeatures(src, {sourceLayer:'poi'}); }catch(e){}
+  const ref = S.pos || {lat:map.getCenter().lat, lon:map.getCenter().lng}, seen = new Set(), list = [];
+  for(const f of feats){
+    const p = f.properties || {};
+    if(!f.geometry || f.geometry.type !== 'Point' || !(c[2].includes(p.subclass) || c[2].includes(p.class))) continue;
+    const pl = poiPlace(f), key = pl.name + pl.lat.toFixed(4) + pl.lon.toFixed(4);
+    if(seen.has(key)) continue;
+    seen.add(key); list.push({...pl, d:dist(ref, pl)});
+  }
+  list.sort((a, b) => a.d - b.d);
+  const top = list.slice(0, 12).map(p => ({name:p.name, sub:p.sub + ' · ' + fmtDist(p.d), base:{name:p.name, sub:p.sub, lat:p.lat, lon:p.lon}}));
+  if(top.length) renderResults(top, c[1] + ' im Kartenausschnitt'); else ul.innerHTML = `<li class="cap">Im Kartenausschnitt nichts gefunden</li>`;
+  ul.insertAdjacentHTML('beforeend', `<li><button class="more" data-more="${esc(c[3])}">Weiter entfernt suchen (über den Suchdienst)</button></li>`);
+}
 
 /* Bildschirmtastatur für Touch-Displays ohne Tastatur */
 (function buildOsk(){
@@ -327,10 +405,11 @@ applyKbd();
 async function openPick(ll, ext){
   if(!map) return;
   closeSearch(); if(S.route){ if(!ext) return; clearRoute(); }
-  S.pick = {name:(ext && ext.name) || 'Markierter Ort', sub:ll.lat.toFixed(5) + ', ' + ll.lng.toFixed(5), lat:ll.lat, lon:ll.lng};
+  S.pick = {name:(ext && ext.name) || 'Markierter Ort', sub:(ext && ext.sub) || ll.lat.toFixed(5) + ', ' + ll.lng.toFixed(5), lat:ll.lat, lon:ll.lng};
   pin.setLngLat([ll.lng, ll.lat]).addTo(map);
   $('pickName').textContent = S.pick.name; $('pickSub').textContent = S.pick.sub; $('pick').hidden = false;
   $('pickHere').hidden = S.gpsOk;
+  if(ext && ext.stay) return;   // Ort aus den Kartendaten: Name ist schon bekannt, keine Abfrage
   if(ext){ S.follow = false; $('locate').classList.remove('on'); map.easeTo({center:[ll.lng, ll.lat], zoom:Math.max(map.getZoom(), 14)}); return; }   // von außen: keine Adressabfrage
   const mine = S.pick;
   try{
