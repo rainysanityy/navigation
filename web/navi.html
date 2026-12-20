@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; worker-src blob:; child-src blob:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types nav default">
 <meta name="referrer" content="no-referrer">
 <title>Navigation</title>
-<link href="vendor/maplibre-gl.css" rel="stylesheet" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V">
+<link href="vendor/maplibre-gl.css" rel="stylesheet" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK">
 <link href="app.css" rel="stylesheet">
 </head>
 <body>
@@ -30,12 +30,12 @@
 
 <nav id="tools" aria-label="Kartenwerkzeuge">
   <button id="gps" aria-label="Kein GPS-Signal" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6zM4 4l16 16"/></svg></button>
-  <button id="locate" aria-label="Auf Standort zentrieren"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6z"/></svg></button>
+  <button id="locate" aria-label="Auf Standort zentrieren"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6z"/></svg><span>Standort</span></button>
   <button id="zin" aria-label="Hineinzoomen"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <button id="zout" aria-label="Herauszoomen"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-  <button id="voiceBtn" aria-label="Sprachansagen" aria-pressed="true"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg></button>
-  <button id="placesBtn" aria-label="Gespeicherte Orte"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></svg></button>
-  <button id="setBtn" aria-label="Einstellungen"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg></button>
+  <button id="voiceBtn" aria-label="Sprachansagen" aria-pressed="true"></button>
+  <button id="placesBtn" aria-label="Gespeicherte Orte"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4.1-4 5.7-.8z"/></svg><span>Orte</span></button>
+  <button id="setBtn" aria-label="Einstellungen"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg><span>Menü</span></button>
 </nav>
 
 <div id="speed" class="panel" hidden><b id="spd">0</b><span>km/h</span></div>
@@ -52,7 +52,10 @@
 </section>
 
 <section id="sheet" class="panel dock" hidden>
-  <h2 id="dName"></h2><p id="dSub"></p>
+  <div class="shead">
+    <div><h2 id="dName"></h2><p id="dSub"></p></div>
+    <button id="sheetX" aria-label="Route verwerfen"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
   <ul id="viaList" class="plist"></ul>
   <div class="seg" id="travel" role="radiogroup" aria-label="Fortbewegung">
     <button role="radio" data-travel="auto">Auto</button>
@@ -61,24 +64,30 @@
   </div>
   <p id="modeNote" hidden>Gelände bezieht Feld- und Waldwege ein. Viele davon sind für Kraftfahrzeuge gesperrt: Beschilderung vor Ort beachten.</p>
   <div class="seg" id="routeOpts" role="radiogroup" aria-label="Routen zur Auswahl" hidden></div>
-  <div class="facts">
+  <div class="facts" id="sheetFacts">
     <div><b id="fDur">–</b><span id="fDurLabel">FAHRZEIT</span></div>
     <div><b id="fDist">–</b><span>STRECKE</span></div>
     <div><b id="fEta">–</b><span>ANKUNFT</span></div>
   </div>
-  <div id="eleBox" hidden>
-    <svg id="eleSvg" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"></svg>
-    <p id="eleText"></p>
+  <div id="routeFail" hidden>
+    <p id="failText"></p>
+    <button class="btn sm" id="retryBtn">Erneut versuchen</button>
   </div>
   <p id="tLine" hidden></p>
   <div class="row">
     <button class="btn pri" id="goBtn">Los</button>
-    <button class="btn" id="sheetX" aria-label="Route verwerfen">✕</button>
+    <button class="btn" id="moreBtn" aria-expanded="false">Mehr</button>
   </div>
-  <div class="row mt">
-    <button class="btn sm" id="viaAdd">Zwischenziel</button>
-    <button class="btn sm" id="saveBtn">Ort speichern</button>
-    <button class="btn sm" id="demoBtn">Demo-Fahrt</button>
+  <div id="sheetMore" hidden>
+    <div id="eleBox" hidden>
+      <svg id="eleSvg" viewBox="0 0 300 56" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <p id="eleText"></p>
+    </div>
+    <div class="row mt">
+      <button class="btn sm" id="viaAdd">Zwischenziel</button>
+      <button class="btn sm" id="saveBtn">Ort speichern</button>
+      <button class="btn sm" id="demoBtn">Demo-Fahrt</button>
+    </div>
   </div>
 </section>
 
@@ -163,8 +172,9 @@
     <button class="sw" role="switch" data-o="bias"><span>Ergebnisse in meiner Nähe bevorzugen<small>Sendet deinen Standort auf etwa 10 km gerundet mit.</small></span><i></i></button>
     <button class="sw" role="switch" id="oLock" hidden><span>App-Sperre<small>Beim Öffnen mit Fingerabdruck, PIN oder Muster des Geräts entsperren. Schützt gespeicherte Orte und Verlauf, wenn jemand dein entsperrtes Gerät in der Hand hat.</small></span><i></i></button>
     <button class="sw" role="switch" data-o="park"><span>Parkplatz beim Ankommen merken<small>Speichert, wo eine Fahrt endet. Bleibt auf diesem Gerät.</small></span><i></i></button>
-    <button class="sw" role="switch" data-o="recents"><span>Letzte Ziele merken<small>Bleibt auf diesem Gerät.</small></span><i></i></button>
+    <button class="sw" role="switch" data-o="recents"><span>Letzte Ziele merken<small>Bleibt auf diesem Gerät. Einträge verschwinden nach 30 Tagen von selbst.</small></span><i></i></button>
     <button class="btn sm mt" id="wipe">Verlauf und gespeicherte Orte löschen</button>
+    <button class="btn sm mt" id="wipeAll">Alle Daten der App löschen</button>
     <p class="info">Karte, Suche und Route kommen von den Diensten unten. Deren Betreiber sehen deine IP-Adresse, die geladenen Kartenausschnitte, deine Suchbegriffe sowie Start und Ziel jeder Route. Sonst verlässt nichts das Gerät: kein Konto, keine Statistik, keine Werbung.</p>
 
     <h3>Karte und Lizenzen</h3>
@@ -196,13 +206,25 @@
   </div>
 </section>
 
+<div id="offline" hidden>Keine Internetverbindung</div>
+
+<section id="welcome" class="panel" hidden>
+  <h2>Willkommen</h2>
+  <ul>
+    <li><b>Ziel finden</b>Oben suchen oder einfach die Karte antippen.</li>
+    <li><b>Deine Daten</b>Kein Konto, keine Statistik. Verlauf und gespeicherte Orte bleiben auf dem Gerät.</li>
+    <li><b>Einstellungen</b>Unter „Menü“ legst du fest, welche Dienste die App nutzen darf.</li>
+  </ul>
+  <button class="btn pri" id="welcomeOk">Verstanden</button>
+</section>
+
 <div id="credit">© OpenStreetMap</div>
 
 <div id="osk" class="panel" hidden></div>
 <div id="toast" class="panel" hidden role="status"></div>
 
 <script src="tt.js"></script>
-<script src="vendor/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj"></script>
+<script src="vendor/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL"></script>
 <script src="app.js"></script>
 </body>
 </html>

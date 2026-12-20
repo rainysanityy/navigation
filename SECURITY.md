@@ -21,6 +21,10 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
 - **Ein Netzwerkzugang** (`api()`): ohne Cookies und Referrer, mit Zeitlimit und Größengrenze, nur JSON.
 - **Prüfung fremder Daten**: Routen (`buildRoute`), Suchtreffer (`placeFrom`), Stopps, Meldungen, Höhen und Tempolimits werden
   auf Typ, Wertebereich und Menge geprüft, Texte gekürzt. Gespeicherte Orte werden beim Lesen genauso geprüft.
+- **Bekannte Lücken**: Der Workflow „Bibliotheken prüfen“ gleicht die mitgelieferten Versionen wöchentlich mit
+  Sicherheitsmeldungen ab. MapLibre GL JS steht deshalb auf 5.24.1 (behebt GHSA-jrc7-96c5-q579, eine Lücke im
+  HTML-Filter der Bibliothek; die betroffene Quellenangabe-Leiste nutzt die App ohnehin nicht).
+- **Ablauf**: Der Verlauf verschwindet nach 30 Tagen, der gemerkte Parkplatz nach 14 Tagen.
 - **Kartenbibliothek** liegt im Paket, wird per Prüfsumme (SRI) geladen und bei jedem Build mit dem npm-Original verglichen.
 
 ### Android-App (`app/`)
@@ -32,6 +36,8 @@ Diese Datei beschreibt, wovor die App schützt, wie, und was offen ist.
 - **Brücke zur Oberfläche** (`NavNative`): wenige Methoden, alle Eingaben werden in Länge und Form begrenzt; nichts davon
   liest Dateien oder startet fremde Apps mit Daten der Seite.
 - **Netz**: kein Klartext, nur Zertifikatsstellen des Systems.
+- **Overlays**: Ab Android 12 blendet das System fremde Overlays über der App aus.
+- **Alles löschen**: „Alle Daten der App löschen“ entfernt nach Rückfrage im Systemdialog sämtliche App-Daten.
 - **Daten**: kein Backup und keine Geräteübertragung; keine Vorschau in der App-Übersicht (ab Android 13);
   optionaler Schutz vor Screenshots.
 - **App-Sperre** (optional, ab Android 11): Entsperren mit Fingerabdruck, PIN oder Muster des Geräts beim Öffnen und

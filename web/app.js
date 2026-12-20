@@ -55,12 +55,17 @@ const posNum = v => (typeof v === 'number' && isFinite(v) && v >= 0) ? v : 0;
 function cleanPlace(p){
   if(!p || typeof p !== 'object' || !okLat(p.lat) || !okLon(p.lon)) return null;
   const o = {name:clip(p.name, 120) || 'Ort', sub:clip(p.sub, 200), lat:p.lat, lon:p.lon};
+  if(typeof p.t === 'number' && isFinite(p.t)) o.t = p.t;
   if(p.fav === true) o.fav = true;
   return o;
 }
-function storedList(k){ const v = store.get(k, []); return Array.isArray(v) ? v.slice(0, 80).map(cleanPlace).filter(Boolean) : []; }
+const DAY = 86400000;
+function storedList(k){
+  const v = store.get(k, []), list = Array.isArray(v) ? v.slice(0, 80).map(cleanPlace).filter(Boolean) : [];
+  return k === 'recent' ? list.filter(p => !p.t || Date.now() - p.t < 30*DAY) : list;   // Verlauf läuft nach 30 Tagen ab
+}
 function storedFav(){ const v = store.get('fav', {}), o = {}; if(v && typeof v === 'object') for(const k of ['home', 'work']){ const p = cleanPlace(v[k]); if(p) o[k] = p; } return o; }
-function storedPark(){ const v = store.get('parked', null); return (v && okLat(v.lat) && okLon(v.lon)) ? {lat:v.lat, lon:v.lon, t:posNum(v.t)} : null; }
+function storedPark(){ const v = store.get('parked', null); return (v && okLat(v.lat) && okLon(v.lon) && Date.now() - posNum(v.t) < 14*DAY) ? {lat:v.lat, lon:v.lon, t:posNum(v.t)} : null; }   // Parkplatz läuft nach 14 Tagen ab
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rad = d => d * Math.PI / 180;
@@ -295,6 +300,10 @@ function camera(p, hd){
   }
 }
 // Hinweis-Chip nur, wenn etwas nicht stimmt: kein Standort, Demo oder von Hand gesetzt
+// Verbindung und erster Start
+function syncOnline(){ $('offline').hidden = navigator.onLine !== false; }
+addEventListener('online', syncOnline); addEventListener('offline', syncOnline); syncOnline();
+$('welcomeOk').onclick = () => { $('welcome').hidden = true; store.set('tip', true); };
 const GPS_OFF = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l6.5 16-6.5-3.6-6.5 3.6zM4 4l16 16"/></svg>';
 function showSpeed(){
   const on = OPT.speedo && (S.nav || S.speed*3.6 >= 5);
@@ -399,6 +408,7 @@ function showRecents(){
 async function doSearch(q){
   if(searchAbort) searchAbort.abort();
   searchAbort = new AbortController();
+  html($('results'), '<li class="cap">Suche läuft …</li>');
   const c = S.pos || (map && {lat:map.getCenter().lat, lon:map.getCenter().lng});
   S.lastSearched = q;
   let url = `${CFG.photon}/api/?q=${encodeURIComponent(q)}&limit=6&lang=de`;
@@ -667,11 +677,12 @@ async function chooseDest(d){
     d = S.dest;
   }
   S.addVia = false; S.dest = d;
-  if(OPT.recents && !d.fav) store.set('recent', [d, ...storedList('recent').filter(r => r.name !== d.name || r.sub !== d.sub)].slice(0, 6));
+  if(OPT.recents && !d.fav) store.set('recent', [{name:d.name, sub:d.sub || '', lat:d.lat, lon:d.lon, t:Date.now()}, ...storedList('recent').filter(r => r.name !== d.name || r.sub !== d.sub)].slice(0, 6));
   pin.setLngLat([d.lon, d.lat]).addTo(map);
   $('dName').textContent = d.name; $('dSub').textContent = d.sub || '';
   $('fDur').textContent = $('fDist').textContent = $('fEta').textContent = '–';
   renderEle(null); syncTravel(); renderVia(); $('routeOpts').hidden = true;
+  $('routeFail').hidden = true; $('sheetFacts').hidden = false; $('goBtn').disabled = true; $('tLine').hidden = true;
   $('sheet').hidden = false; $('sheet').classList.toggle('withspeed', !$('speed').hidden);
   if(!S.pos){
     map.flyTo({center:[d.lon, d.lat], zoom:14});
@@ -681,12 +692,20 @@ async function chooseDest(d){
   try{
     const R = await fetchRoute(S.pos, d, null, true);
     S.routes = [R, ...R.alts]; pickRoute(0, true);
-  }catch(e){ toast('Keine Route gefunden: ' + e.message); clearRoute(); }
+  }catch(e){
+    // Ziel und Zwischenziele bleiben stehen, damit ein zweiter Versuch genügt
+    S.route = null; S.routes = []; setRouteLine([]); setAltLines();
+    $('sheetFacts').hidden = true; $('routeFail').hidden = false;
+    $('failText').textContent = navigator.onLine === false ? 'Keine Internetverbindung. Die Route konnte nicht berechnet werden.'
+      : 'Die Route konnte nicht berechnet werden' + (e && e.message ? ' (' + clip(e.message, 100) + ')' : '') + '.';
+  }
 }
+$('retryBtn').onclick = () => { if(S.dest) chooseDest(S.dest); };
+$('moreBtn').onclick = () => { const open = $('sheetMore').hidden; $('sheetMore').hidden = !open; $('moreBtn').setAttribute('aria-expanded', open); $('moreBtn').textContent = open ? 'Weniger' : 'Mehr'; };
 // Eine der berechneten Routen wählen: Linie, Zahlen, Höhenprofil und Meldungen folgen
 function pickRoute(i, fit){
   const R = S.routes[i]; if(!R || S.nav) return;
-  S.route = R; S.routeIdx = i;
+  S.route = R; S.routeIdx = i; $('goBtn').disabled = false;
   setRouteLine(R.coords); setAltLines();
   $('fDur').textContent = fmtDur(R.time); $('fDist').textContent = fmtDist(R.total); $('fEta').textContent = fmtClock(R.time);
   const box = $('routeOpts'); box.hidden = S.routes.length < 2;
@@ -855,9 +874,14 @@ $('locate').onclick = () => {
 };
 $('zin').onclick = () => map && map.zoomIn();
 $('zout').onclick = () => map && map.zoomOut();
-$('voiceBtn').setAttribute('aria-pressed', S.voice);
+function syncVoice(){
+  const b = $('voiceBtn'); b.setAttribute('aria-pressed', S.voice);
+  html(b, '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/>' +
+    (S.voice ? '<path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>') + '</svg><span>' + (S.voice ? 'Ton an' : 'Ton aus') + '</span>');
+}
+syncVoice();
 $('voiceBtn').onclick = () => {
-  S.voice = !S.voice; store.set('voice', S.voice); $('voiceBtn').setAttribute('aria-pressed', S.voice);
+  S.voice = !S.voice; store.set('voice', S.voice); syncVoice();
   toast(S.voice ? 'Sprachansagen an' : 'Sprachansagen aus', 1500);
   if(S.voice) say('Sprachansagen an'); else if(APP) APP.stop(); else if(window.speechSynthesis) speechSynthesis.cancel();
 };
@@ -1228,6 +1252,14 @@ $('oFs').onclick = () => {
   try{ (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(syncSettings, () => {}); }catch(e){}
 };
 $('wipe').onclick = () => { store.set('recent', []); store.set('fav', {}); store.set('places', []); store.set('parked', null); renderPlaces(); toast('Verlauf und gespeicherte Orte gelöscht', 2000); };
+// Alles löschen: in der App über einen Dialog des Systems (entfernt auch Freigaben und App-Sperre), sonst nach zweitem Tipp
+$('wipeAll').onclick = () => {
+  if(APP && APP.wipeAll){ APP.wipeAll(); return; }
+  const b = $('wipeAll');
+  if(!b.classList.contains('arm')){ b.classList.add('arm'); b.textContent = 'Wirklich alles löschen?'; setTimeout(() => { b.classList.remove('arm'); b.textContent = 'Alle Daten der App löschen'; }, 3500); return; }
+  try{ localStorage.clear(); }catch(e){}
+  location.reload();
+};
 $('uSave').onclick = async () => {
   const v = {styleDay:$('uDay').value.trim(), styleNight:$('uNight').value.trim(), routing:$('uRoute').value.trim(), photon:$('uPhoton').value.trim(), overpass:$('uOver').value.trim(), dem:$('uDem').value.trim()};
   for(const k in v) if(!okUrl(v[k])){ toast('Bitte nur vollständige https-Adressen eintragen.'); return; }
@@ -1273,6 +1305,7 @@ window.navOpenUri = function(uri){
 };
 window.navBack = function(){
   if(S.addVia){ S.addVia = false; closeSearch(); $('pick').hidden = true; if(S.dest) $('sheet').hidden = false; return true; }
+  if(!$('welcome').hidden){ $('welcomeOk').click(); return true; }
   if(!$('savePanel').hidden){ $('savePanel').hidden = true; return true; }
   if(!$('places').hidden){ $('places').hidden = true; return true; }
   if(!$('settings').hidden){ $('settings').hidden = true; return true; }
@@ -1290,5 +1323,5 @@ onFix = function(f){ _onFix(f); S.gpsOk = true; if(S.pendingDest){ const d = S.p
 
 // Quellenhinweis kurz beim Start, dauerhaft in den Einstellungen unter „Karte und Lizenzen“
 setTimeout(() => { $('credit').classList.add('gone'); setTimeout(() => { $('credit').hidden = true; }, 900); }, 8000);
-if(!store.get('tip', false)){ store.set('tip', true); setTimeout(() => toast('Tipp: Ziel suchen oder einfach die Karte antippen.', 6000), 1500); }
+if(!store.get('tip', false)) $('welcome').hidden = false;
 initMap().then(() => { renderPlaces(); if(APP){ const u = APP.takeIntent(); if(u) navOpenUri(u); } });

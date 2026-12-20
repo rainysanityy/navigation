@@ -2,6 +2,7 @@ package io.github.rainysanityy.navigation;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
 import android.app.NotificationManager;
@@ -107,6 +108,7 @@ public class MainActivity extends Activity implements LocationListener {
         WebView.setWebContentsDebuggingEnabled(false);
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.bg));
+        if (Build.VERSION.SDK_INT >= 31) getWindow().setHideOverlayWindows(true);   // keine fremden Overlays über der App
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);   // keine Vorschau in der App-Übersicht
         web.setFilterTouchesWhenObscured(true);                              // keine Eingaben unter fremden Overlays
         web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -586,6 +588,23 @@ public class MainActivity extends Activity implements LocationListener {
                     getPreferences(MODE_PRIVATE).edit().putBoolean("lock", on).apply();
                     if (pageReady) web.evaluateJavascript("window.navLockChanged&&navLockChanged()", null);
                 });
+            });
+        }
+
+        /** Löscht nach Rückfrage im Systemdialog sämtliche Daten der App und beendet sie. */
+        @JavascriptInterface
+        public void wipeAll() {
+            runOnUiThread(() -> {
+                if (isFinishing() || locked) return;
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Alle Daten der App löschen?")
+                        .setMessage("Gespeicherte Orte, Verlauf, Einstellungen, Server-Freigaben und die App-Sperre werden entfernt. Die App schließt sich danach.")
+                        .setNegativeButton("Abbrechen", null)
+                        .setPositiveButton("Alles löschen", (d, w) -> {
+                            stopService(new Intent(MainActivity.this, NavService.class));
+                            ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).clearApplicationUserData();
+                        })
+                        .show();
             });
         }
 

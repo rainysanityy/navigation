@@ -20,8 +20,8 @@ jobs:
       - name: Mitgelieferte Kartenbibliothek gegen das Original prüfen
         run: |
           cd "$RUNNER_TEMP"
-          npm pack maplibre-gl@4.7.1 --silent
-          tar -xzf maplibre-gl-4.7.1.tgz
+          npm pack maplibre-gl@5.24.1 --silent
+          tar -xzf maplibre-gl-5.24.1.tgz
           cmp package/dist/maplibre-gl.js "$GITHUB_WORKSPACE/web/vendor/maplibre-gl.js"
           cmp package/dist/maplibre-gl.css "$GITHUB_WORKSPACE/web/vendor/maplibre-gl.css"
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
