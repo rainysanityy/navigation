@@ -1,19 +1,38 @@
-# Kurs Navigation
+# Navigation
 
-Navigationsoberfläche auf Basis von OpenStreetMap-Daten, als Web-App und als Android-App.
+Navigation fürs Auto auf Basis von OpenStreetMap-Daten, als Web-App und als Android-App.
+Ohne Konto, ohne Statistik, ohne Google-Dienste.
 
-- `web/navi.html` – die Navigation (Karte: OpenFreeMap, Suche: Photon, Routing: Valhalla)
+- `web/` – die Oberfläche (`navi.html`, `app.js`, `app.css`) samt Kartenbibliothek und Schriften in `vendor/`
 - `web/server.py` – Server für einen Mini-PC mit USB-GPS-Maus (gpsd): `python3 web/server.py`
-- `app/` – Android-App, die `web/navi.html` im Vollbild zeigt, mit GPS und Sprachausgabe des Geräts
+- `app/` – Android-App, die `web/` im Vollbild zeigt, mit GPS und Sprachausgabe des Geräts
 - `demo/index.html` – Demo mit erfundenem Stadtplan, läuft ohne Internet-Dienste
+
+## Datenschutz und Sicherheit
+
+- Nach außen gehen nur Anfragen an die eingestellten Dienste: Kartenkacheln (OpenFreeMap),
+  Suche (Photon) und Routing (Valhalla/FOSSGIS). Deren Betreiber sehen IP-Adresse, Kartenausschnitte,
+  Suchbegriffe sowie Start und Ziel. Alle drei lassen sich in den Einstellungen durch eigene Server ersetzen.
+- Kartenbibliothek (MapLibre GL JS) und Schriften (Barlow) liegen im Paket, es wird nichts von CDNs geladen.
+- Eine Content-Security-Policy erlaubt nur eigene Skripte; Verbindungen nur über https.
+- Suchvorschläge beim Tippen sind standardmäßig aus, der Standort wird der Suche nur auf etwa 10 km gerundet mitgegeben.
+- Verlauf und Favoriten bleiben auf dem Gerät und lassen sich in den Einstellungen löschen.
+- Android: kein Backup der App-Daten, kein Klartextverkehr, Webansicht ohne Datei- und Standortzugriff,
+  optionaler Schutz vor Screenshots. `server.py` lauscht nur auf localhost (`--lan` öffnet es fürs Netz).
+
+## GrapheneOS
+
+- Läuft ohne Play-Dienste; der Standort kommt direkt vom System.
+- GrapheneOS bringt keine Sprachausgabe mit. Für Ansagen eine freie Sprachausgabe mit deutscher Stimme
+  installieren und als Standard wählen; die App zeigt den Status in den Einstellungen.
+- Die App nimmt `geo:`-Links aus anderen Apps als Ziel an.
 
 ## APK
 
-Jeder Push auf `main` baut eine Debug-APK und legt sie unter **Releases** ab.
+Jeder Push auf `main` baut eine Debug-APK und legt sie mit Prüfsumme unter **Releases** ab.
 Lokal: `./gradlew assembleDebug` (Android SDK nötig).
 
 Die Debug-APK wird bei jedem Build mit einem neuen Schlüssel signiert. Vor dem Installieren
 einer neueren Version muss die alte App deshalb deinstalliert werden.
 
-Die Dienste-Adressen stehen in `web/navi.html` im Block `CFG`. Die öffentlichen Server sind
-für privaten Gebrauch gedacht; für mehr Last eigene Instanzen eintragen.
+Lizenzen der mitgelieferten Bibliotheken liegen in `web/vendor/`.

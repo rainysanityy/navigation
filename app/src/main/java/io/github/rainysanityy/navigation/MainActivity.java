@@ -1,0 +1,340 @@
+package io.github.rainysanityy.navigation;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Zeigt die Web-Oberfläche aus web/ im Vollbild. Sie wird unter https://navigation.local/
+ * direkt aus der App ausgeliefert; /gps liefert die Position des Geräts im selben Format wie
+ * server.py, NavNative.speak() spricht die Ansagen über die Sprachausgabe des Geräts.
+ * Die App nutzt keine Google-Dienste: Standort kommt vom LocationManager des Systems.
+ */
+public class MainActivity extends Activity implements LocationListener {
+    private static final String HOST = "navigation.local";
+    private static final String START = "https://" + HOST + "/";
+
+    private WebView web;
+    private TextToSpeech tts;
+    private volatile String ttsState = "starting";   // starting | ok | nolang | missing
+    private AudioManager audio;
+    private AudioFocusRequest focus;
+    private LocationManager locations;
+    private volatile Location fix;
+    private volatile long fixAt;     // SystemClock.elapsedRealtime() des letzten Fixes
+    private long gpsAt;              // letzter Fix vom GPS-Empfänger selbst
+    private volatile String pendingUri;
+    private boolean pageReady;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        WebView.setWebContentsDebuggingEnabled(false);
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF0E1420);
+        setContentView(web);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setGeolocationEnabled(false);          // Standort kommt nur über /gps aus dieser App
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSupportMultipleWindows(false);
+        s.setSafeBrowsingEnabled(false);         // keine URL-Prüfung über fremde Dienste
+        web.addJavascriptInterface(new Bridge(), "NavNative");
+        web.setWebViewClient(new Client());
+
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+        // Musik wird während einer Ansage nur leiser gestellt
+        focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs).build();
+        tts = new TextToSpeech(this, status -> {
+            if (status != TextToSpeech.SUCCESS) {
+                ttsState = "missing";
+                return;
+            }
+            int lang = tts.setLanguage(Locale.GERMANY);
+            tts.setAudioAttributes(attrs);
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) { }
+                @Override public void onDone(String id) { audio.abandonAudioFocusRequest(focus); }
+                @Override public void onError(String id) { audio.abandonAudioFocusRequest(focus); }
+            });
+            ttsState = (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) ? "nolang" : "ok";
+        });
+
+        locations = (LocationManager) getSystemService(LOCATION_SERVICE);
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+        }
+        pendingUri = sharedUri(getIntent());
+        web.loadUrl(START);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String uri = sharedUri(intent);
+        if (uri == null) return;
+        if (pageReady) {
+            web.evaluateJavascript("window.navOpenUri&&navOpenUri(" + JSONObject.quote(uri) + ")", null);
+        } else {
+            pendingUri = uri;
+        }
+    }
+
+    /** Ziel aus einer anderen App (geo:-Link), sonst null. */
+    private static String sharedUri(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+        Uri data = intent.getData();
+        if (data == null) return null;
+        String scheme = data.getScheme();
+        if (!"geo".equals(scheme) && !"google.navigation".equals(scheme)) return null;
+        String text = data.toString();
+        return text.length() > 2000 ? null : text;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        startLocation();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        locations.removeUpdates(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        tts.shutdown();
+        web.destroy();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        startLocation();
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Erst offene Flächen in der Oberfläche schließen; sonst App in den Hintergrund legen
+        web.evaluateJavascript("window.navBack?navBack():false", handled -> {
+            if (!"true".equals(handled)) moveTaskToBack(true);
+        });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
+        }
+    }
+
+    /* ---------- Standort ---------- */
+
+    private void startLocation() {
+        boolean fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        boolean coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        try {
+            if (fine && locations.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
+                locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this);
+            }
+            if ((fine || coarse) && locations.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) {
+                locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000, 0, this);
+            }
+        } catch (SecurityException | IllegalArgumentException ignored) {
+        }
+    }
+
+    @Override
+    public void onLocationChanged(Location l) {
+        long now = SystemClock.elapsedRealtime();
+        boolean gps = LocationManager.GPS_PROVIDER.equals(l.getProvider());
+        if (gps) gpsAt = now;
+        // Netzwerk-Standort nur verwenden, solange das GPS nichts liefert
+        if (gps || now - gpsAt > 10000) {
+            fix = l;
+            fixAt = now;
+        }
+    }
+
+    @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
+    @Override public void onProviderEnabled(String provider) { }
+    @Override public void onProviderDisabled(String provider) { }
+
+    private static Map<String, String> headers() {
+        Map<String, String> h = new HashMap<>();
+        h.put("X-Content-Type-Options", "nosniff");
+        h.put("Referrer-Policy", "no-referrer");
+        h.put("Cache-Control", "no-store");
+        return h;
+    }
+
+    private WebResourceResponse gpsResponse() {
+        Map<String, String> h = headers();
+        h.put("X-Nav-GPS", "1");
+        Location l = fix;
+        byte[] body = new byte[0];
+        boolean fresh = l != null && SystemClock.elapsedRealtime() - fixAt < 5000;
+        if (fresh) {
+            try {
+                JSONObject j = new JSONObject();
+                j.put("lat", l.getLatitude());
+                j.put("lon", l.getLongitude());
+                j.put("speed", l.hasSpeed() ? (Object) (double) l.getSpeed() : JSONObject.NULL);
+                j.put("heading", l.hasBearing() ? (Object) (double) l.getBearing() : JSONObject.NULL);
+                j.put("acc", l.hasAccuracy() ? l.getAccuracy() : 10);
+                body = j.toString().getBytes(StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                fresh = false;
+            }
+        }
+        return new WebResourceResponse("application/json", "utf-8", fresh ? 200 : 204,
+                fresh ? "OK" : "No Content", h, new ByteArrayInputStream(body));
+    }
+
+    /* ---------- Oberfläche aus der App ausliefern ---------- */
+
+    private static String mime(String name) {
+        if (name.endsWith(".html")) return "text/html";
+        if (name.endsWith(".js")) return "text/javascript";
+        if (name.endsWith(".css")) return "text/css";
+        if (name.endsWith(".woff2")) return "font/woff2";
+        return "text/plain";
+    }
+
+    private class Client extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (!HOST.equals(uri.getHost())) return null;
+            String path = uri.getPath();
+            if ("/gps".equals(path)) return gpsResponse();
+            if (path == null || "/".equals(path)) path = "/navi.html";
+            if (!path.contains("..") && !path.contains("//")) {
+                String name = path.substring(1);
+                try {
+                    return new WebResourceResponse(mime(name), "utf-8", 200, "OK", headers(), getAssets().open(name));
+                } catch (Exception ignored) {
+                }
+            }
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                    headers(), new ByteArrayInputStream(new byte[0]));
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (HOST.equals(request.getUrl().getHost())) return false;
+            // Fremde Links (z. B. Kartenquellen) im Browser öffnen, nie in der App
+            String scheme = request.getUrl().getScheme();
+            if ("https".equals(scheme)) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+                } catch (Exception ignored) {
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            pageReady = true;
+        }
+    }
+
+    /* ---------- Brücke zur Oberfläche ---------- */
+
+    private class Bridge {
+        @JavascriptInterface
+        public void speak(String text) {
+            if (!"ok".equals(ttsState) || text == null || text.length() > 500) return;
+            audio.requestAudioFocus(focus);
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nav");
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            if ("ok".equals(ttsState)) tts.stop();
+            audio.abandonAudioFocusRequest(focus);
+        }
+
+        @JavascriptInterface
+        public String ttsStatus() {
+            return ttsState;
+        }
+
+        @JavascriptInterface
+        public void openTtsSettings() {
+            try {
+                startActivity(new Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Exception ignored) {
+            }
+        }
+
+        /** Sperrt Screenshots und die Vorschau in der App-Übersicht. */
+        @JavascriptInterface
+        public void setSecure(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            });
+        }
+
+        @JavascriptInterface
+        public String takeIntent() {
+            String uri = pendingUri;
+            pendingUri = null;
+            return uri == null ? "" : uri;
+        }
+    }
+}

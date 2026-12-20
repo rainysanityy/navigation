@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Kurs – kleiner Server für den Mini-PC im Auto.
+"""Navigation – kleiner Server für den Mini-PC im Auto.
 
-Liefert navi.html aus und reicht die Position einer USB-GPS-Maus (über gpsd)
-unter /gps an die Oberfläche weiter. Nur Python-Standardbibliothek.
+Liefert die Oberfläche aus und reicht die Position einer USB-GPS-Maus (über gpsd)
+unter /gps weiter. Nur Python-Standardbibliothek.
 
-  sudo dnf install gpsd   (bzw. apt install gpsd)   # GPS-Maus anstecken
-  python3 server.py                                  # http://localhost:8080
-  chromium --kiosk --app=http://localhost:8080       # Vollbild auf dem Display
+  python3 server.py          # nur auf diesem Gerät erreichbar: http://localhost:8080
+  python3 server.py --lan    # auch für andere Geräte im Netz (der Standort ist dann dort abrufbar)
+  chromium --kiosk --app=http://localhost:8080
 """
 import json
 import os
 import socket
+import sys
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -44,20 +45,34 @@ def gpsd_reader():
 
 
 class Handler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def do_GET(self):
-        if self.path.split("?")[0] == "/gps":
+        path = self.path.split("?")[0]
+        if path == "/gps":
             fresh = fix and time.time() - fix["ts"] < 5
             body = json.dumps(fix).encode() if fresh else b""
             self.send_response(200 if fresh else 204)
-            self.send_header("X-Kurs-GPS", "1")
+            self.send_header("X-Nav-GPS", "1")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path in ("/", ""):
+        if path in ("/", ""):
             self.path = "/navi.html"
+        elif path.endswith(".py"):
+            self.send_error(404)
+            return
         super().do_GET()
+
+    def list_directory(self, path):
+        self.send_error(404)
 
     def log_message(self, *args):
         pass
@@ -65,6 +80,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    host = "0.0.0.0" if "--lan" in sys.argv else "127.0.0.1"
     threading.Thread(target=gpsd_reader, daemon=True).start()
-    print(f"Kurs läuft auf http://localhost:{PORT}")
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    print(f"Navigation läuft auf http://localhost:{PORT}" + (" (im Netz erreichbar)" if host != "127.0.0.1" else ""))
+    ThreadingHTTPServer((host, PORT), Handler).serve_forever()

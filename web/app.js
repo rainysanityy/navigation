@@ -1,0 +1,538 @@
+'use strict';
+/* ---------- Helfer ---------- */
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('nav.'+k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('nav.'+k, JSON.stringify(v)); }catch(e){} }
+};
+
+/* ---------- Dienste und Optionen (in den Einstellungen änderbar) ---------- */
+const DEFAULTS = {
+  styleDay:   'https://tiles.openfreemap.org/styles/liberty',   // OSM-Vektorkarten (OpenFreeMap)
+  styleNight: 'https://tiles.openfreemap.org/styles/dark',
+  routing:    'https://valhalla1.openstreetmap.de',             // Valhalla (FOSSGIS), deutsche Ansagen
+  photon:     'https://photon.komoot.io'                        // Photon-Suche
+};
+const CFG = {gpsBridge:'gps', simFactor:3};
+const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
+function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
+loadCfg();
+const OPT = Object.assign({typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const APP = window.NavNative || null;   // nur in der Android-App vorhanden
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rad = d => d * Math.PI / 180;
+function dist(a, b){ const x = rad(b.lon-a.lon)*Math.cos(rad((a.lat+b.lat)/2)), y = rad(b.lat-a.lat); return Math.hypot(x,y)*6371000; }
+function bearing(a, b){
+  const y = Math.sin(rad(b.lon-a.lon))*Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat))*Math.sin(rad(b.lat)) - Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lon-a.lon));
+  return (Math.atan2(y,x)*180/Math.PI + 360) % 360;
+}
+function decode6(str){
+  const out = []; let i = 0, lat = 0, lon = 0;
+  while(i < str.length){
+    for(const k of [0,1]){
+      let r = 0, s = 0, b;
+      do{ b = str.charCodeAt(i++) - 63; r |= (b & 31) << s; s += 5; }while(b >= 32);
+      const d = (r & 1) ? ~(r >> 1) : (r >> 1);
+      if(k === 0) lat += d; else lon += d;
+    }
+    out.push([lon/1e6, lat/1e6]);
+  }
+  return out;
+}
+function snap(R, p, from, to){
+  let best = null; const k = Math.cos(rad(p.lat));
+  for(let i = from; i <= to; i++){
+    const a = R.coords[i], b = R.coords[i+1];
+    const ax = (a[0]-p.lon)*k, ay = a[1]-p.lat, bx = (b[0]-p.lon)*k, by = b[1]-p.lat;
+    const dx = bx-ax, dy = by-ay, l2 = dx*dx+dy*dy;
+    let t = l2 ? -(ax*dx+ay*dy)/l2 : 0; t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(ax+t*dx, ay+t*dy)*111195;
+    if(!best || d < best.d) best = {i, t, d, lon: a[0]+t*(b[0]-a[0]), lat: a[1]+t*(b[1]-a[1])};
+  }
+  return best;
+}
+function fmtDist(m){
+  if(m < 15) return 'Jetzt';
+  if(m < 1000){ const s = m < 100 ? 10 : 50; return Math.max(s, Math.round(m/s)*s) + ' m'; }
+  const km = m/1000; return (km < 10 ? km.toFixed(1).replace('.', ',') : Math.round(km)) + ' km';
+}
+function fmtDur(s){ const m = Math.max(1, Math.round(s/60)); return m < 60 ? m + ' min' : Math.floor(m/60) + ' h ' + (m%60) + ' min'; }
+function fmtClock(s){ return new Date(Date.now()+s*1000).toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}); }
+function spoken(m){
+  if(m < 1000) return fmtDist(m).replace(' m', ' Metern');
+  const km = Math.round(m/100)/10; return km === 1 ? 'einem Kilometer' : String(km).replace('.', ',') + ' Kilometern';
+}
+
+/* ---------- Abbiegesymbole (Valhalla-Manövertypen) ---------- */
+const ARROWS = {
+  straight:'<path d="M24 42V10"/><path d="M14 20l10-10 10 10"/>',
+  slight:  '<path d="M20 42V28l12-12"/><path d="M20 16h12v12"/>',
+  turn:    '<path d="M16 42V24a6 6 0 0 1 6-6h14"/><path d="M28 10l8 8-8 8"/>',
+  sharp:   '<path d="M18 42V14l14 14"/><path d="M32 16v12H20"/>',
+  uturn:   '<path d="M32 42V20a8 8 0 0 0-16 0v12"/><path d="M8 24l8 8 8-8"/>',
+  merge:   '<path d="M24 42V10"/><path d="M14 20l10-10 10 10"/><path d="M10 42c0-9 14-9 14-18"/>',
+  round:   '<circle cx="24" cy="21" r="9"/><path d="M24 42V30"/>',
+  dest:    '<path d="M24 43s13-12 13-23a13 13 0 1 0-26 0c0 11 13 23 13 23z"/><circle cx="24" cy="20" r="4.5"/>'
+};
+function manKind(t){
+  if(t >= 4 && t <= 6) return ['dest', 1];
+  if(t === 26 || t === 27) return ['round', 1];
+  if([9,18,20,23].includes(t)) return ['slight', 1];
+  if([16,19,21,24].includes(t)) return ['slight', -1];
+  if(t === 10) return ['turn', 1];   if(t === 15) return ['turn', -1];
+  if(t === 11) return ['sharp', 1];  if(t === 14) return ['sharp', -1];
+  if(t === 13) return ['uturn', 1];  if(t === 12) return ['uturn', -1];
+  if(t === 25 || t === 37) return ['merge', 1]; if(t === 38) return ['merge', -1];
+  return ['straight', 1];
+}
+function manSvg(m){
+  const [k, dir] = manKind(m.type);
+  const n = k === 'round' && m.exit ? `<text x="24" y="26" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" stroke="none">${m.exit}</text>` : '';
+  return `<svg viewBox="0 0 48 48" aria-hidden="true"><g ${dir < 0 ? 'transform="translate(48,0) scale(-1,1)"' : ''} fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">${ARROWS[k]}</g>${n}</svg>`;
+}
+
+/* ---------- Zustand ---------- */
+const S = {
+  pos:null, heading:0, speed:0, dest:null, route:null, nav:false, follow:true, sim:null,
+  voice: store.get('voice', true), kbd: store.get('kbd', false),
+  theme: store.get('theme', null), snapIdx:0, off:0, lastReroute:0, pick:null, gpsOk:false
+};
+if(!S.theme){ const h = new Date().getHours(); S.theme = (h >= 7 && h < 18) ? 'light' : 'dark'; }
+document.documentElement.dataset.theme = S.theme;
+
+let map, puck, pin, toastT, nightOk = null;
+function toast(msg, ms = 3500){ const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms); }
+function say(text){
+  if(!S.voice || !text) return;
+  if(APP){ APP.speak(text); return; }   // Android-App: Sprachausgabe des Geräts
+  if(!('speechSynthesis' in window)) return;
+  try{ const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
+}
+
+/* ---------- Karte ---------- */
+async function styleFor(theme){
+  if(theme === 'light') return CFG.styleDay;
+  if(nightOk === null){ try{ nightOk = (await fetch(CFG.styleNight)).ok; }catch(e){ nightOk = false; } }
+  return nightOk ? CFG.styleNight : CFG.styleDay;
+}
+function routeGeo(coords){ return {type:'Feature', geometry:{type:'LineString', coordinates: coords || []}}; }
+function addRouteLayers(){
+  if(map.getSource('route')) return;
+  map.addSource('route', {type:'geojson', data: routeGeo(S.route && S.route.coords)});
+  const first = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
+  const lay = {'line-cap':'round', 'line-join':'round'};
+  map.addLayer({id:'route-case', type:'line', source:'route', layout:lay, paint:{'line-color':'#0c3a94', 'line-width':['interpolate',['linear'],['zoom'],6,5,18,24]}}, first);
+  map.addLayer({id:'route-line', type:'line', source:'route', layout:lay, paint:{'line-color':'#4a94ff', 'line-width':['interpolate',['linear'],['zoom'],6,3,18,16]}}, first);
+}
+function setRouteLine(coords){ const s = map && map.getSource('route'); if(s) s.setData(routeGeo(coords)); }
+
+async function initMap(){
+  if(!window.maplibregl){ toast('Die Kartenbibliothek konnte nicht geladen werden. Bitte Internetverbindung prüfen.', 60000); return; }
+  const last = store.get('view', {c:[10.45,51.16], z:5.3});
+  map = new maplibregl.Map({container:'map', style: await styleFor(S.theme), center:last.c, zoom:last.z, attributionControl:false, maxPitch:65});
+  map.addControl(new maplibregl.AttributionControl({compact:true}), 'bottom-right');
+  map.on('style.load', addRouteLayers);
+  map.on('dragstart', () => { S.follow = false; $('locate').classList.remove('on'); });
+  map.on('moveend', () => { if(!S.nav) store.set('view', {c: map.getCenter().toArray(), z: map.getZoom()}); });
+  map.on('click', e => { if(!S.nav) openPick(e.lngLat); });
+
+  const pe = document.createElement('div'); pe.className = 'puck';
+  pe.innerHTML = '<svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="21" fill="#fff"/><circle cx="23" cy="23" r="17" fill="#2f7df6"/><path d="M23 11l8 20-8-5-8 5z" fill="#fff"/></svg>';
+  puck = new maplibregl.Marker({element:pe, rotationAlignment:'map', pitchAlignment:'map'});
+  const de = document.createElement('div'); de.className = 'pin';
+  de.innerHTML = '<svg viewBox="0 0 48 48"><path d="M24 45s14-13 14-25a14 14 0 1 0-28 0c0 12 14 25 14 25z" fill="currentColor" stroke="#fff" stroke-width="2.5"/><circle cx="24" cy="20" r="5" fill="#fff"/></svg>';
+  pin = new maplibregl.Marker({element:de, anchor:'bottom'});
+  startGps();
+}
+
+/* ---------- Standort ---------- */
+let anim = null, shown = null;
+function movePuck(p, hd){
+  if(!shown){ shown = {lon:p.lon, lat:p.lat, hd}; puck.setLngLat([p.lon,p.lat]).setRotation(hd).addTo(map); return; }
+  const from = {...shown}, t0 = performance.now(); let dh = ((hd - from.hd + 540) % 360) - 180;
+  if(dist(from, p) > 500){ shown = {lon:p.lon, lat:p.lat, hd}; puck.setLngLat([p.lon,p.lat]).setRotation(hd); return; }
+  cancelAnimationFrame(anim);
+  (function step(now){
+    const t = Math.min(1, (now - t0)/1000);
+    shown = {lon: from.lon+(p.lon-from.lon)*t, lat: from.lat+(p.lat-from.lat)*t, hd: from.hd+dh*t};
+    puck.setLngLat([shown.lon, shown.lat]).setRotation(shown.hd);
+    if(t < 1) anim = requestAnimationFrame(step);
+  })(t0);
+}
+function camera(p, hd){
+  if(!S.follow) return;
+  if(S.nav){
+    const v = S.speed, z = v < 8 ? 17.2 : v < 17 ? 16.6 : v < 28 ? 15.8 : 15.2;
+    map.easeTo({center:[p.lon,p.lat], bearing:hd, pitch:58, zoom:z, duration:1000, easing:t => t, padding:{top:Math.round(map.getContainer().clientHeight*.38), bottom:0, left:0, right:0}});
+  }else{
+    map.easeTo({center:[p.lon,p.lat], duration:900, easing:t => t});
+  }
+}
+function setGps(cls, label){ const g = $('gps'); g.className = cls; g.textContent = label; }
+
+function onFix(f){
+  if(!map) return;
+  const prev = S.pos, now = Date.now(), first = !prev;
+  let hd = f.heading;
+  if((hd == null || isNaN(hd)) && prev && dist(prev, f) > 3) hd = bearing(prev, f);
+  let sp = f.speed;
+  if(sp == null || isNaN(sp)) sp = prev ? dist(prev, f) / Math.max(.2, (now - prev.t)/1000) : 0;
+  if(hd != null && !isNaN(hd) && (sp > 0.8 || f.sim)) S.heading = hd;
+  S.speed = sp;
+  S.pos = {lat:f.lat, lon:f.lon, t:now, acc:f.acc || 0};
+  let show = S.pos, shd = S.heading;
+  if(S.nav && S.route){ const g = guide(); if(g){ show = g; shd = g.hd; } }
+  if(!map) return;
+  movePuck(show, shd);
+  $('speed').hidden = false; document.body.classList.add('driving');
+  $('spd').textContent = Math.round(S.speed*3.6);
+  if(first && !S.nav){ S.follow = true; $('locate').classList.add('on'); map.jumpTo({center:[f.lon,f.lat], zoom:Math.max(map.getZoom(), 14.5)}); }
+  else camera(show, shd);
+}
+
+async function startGps(){
+  // 1) GPS-Brücke von server.py (gpsd im Auto), 2) Standort des Browsers
+  if(location.protocol.startsWith('http')){
+    try{
+      const r = await fetch(CFG.gpsBridge, {cache:'no-store'});
+      if(r.headers.get('X-Nav-GPS')){
+        setInterval(async () => {
+          if(S.sim) return;
+          try{
+            const r = await fetch(CFG.gpsBridge, {cache:'no-store'});
+            if(r.status === 200){ const j = await r.json(); setGps('ok', 'GPS'); onFix(j); } else setGps('', 'GPS');
+          }catch(e){ setGps('', 'GPS'); }
+        }, 1000);
+        return;
+      }
+    }catch(e){}
+  }
+  if(!navigator.geolocation){ toast('Kein GPS verfügbar. Tippe auf die Karte, um deinen Standort zu setzen.', 6000); return; }
+  let warned = false;
+  navigator.geolocation.watchPosition(p => {
+    if(S.sim) return;
+    setGps('ok', 'GPS');
+    onFix({lat:p.coords.latitude, lon:p.coords.longitude, speed:p.coords.speed, heading:p.coords.heading, acc:p.coords.accuracy});
+  }, () => {
+    setGps('', 'GPS');
+    if(!warned){ warned = true; toast('Kein GPS-Signal. Tippe auf die Karte, um deinen Standort zu setzen.', 6000); }
+  }, {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
+}
+
+/* ---------- Suche ---------- */
+let searchT, searchAbort;
+function placeFrom(f){
+  const p = f.properties, [lon, lat] = f.geometry.coordinates;
+  const street = [p.street, p.housenumber].filter(Boolean).join(' ');
+  const name = p.name || street || p.city || 'Ort';
+  const sub = [p.name ? street : '', [p.postcode, p.city || p.county].filter(Boolean).join(' '), p.country].filter(Boolean).join(', ');
+  return {name, sub, lat, lon};
+}
+function renderResults(list, cap){
+  const ul = $('results'); ul._items = list;
+  ul.innerHTML = (cap && list.length ? `<li class="cap">${cap}</li>` : '') +
+    list.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`).join('');
+}
+function showRecents(){
+  const fav = store.get('fav', {}), favs = ['home', 'work'].filter(k => fav[k]).map(k => ({...fav[k], name:(k === 'home' ? 'Zuhause' : 'Arbeit'), sub:[fav[k].name, fav[k].sub].filter(Boolean).join(', ')}));
+  const rec = OPT.recents ? store.get('recent', []) : [], list = [...favs, ...rec], ul = $('results'); ul._items = list;
+  const row = (r, i) => `<li><button data-i="${i}"><b>${esc(r.name)}</b><small>${esc(r.sub || '')}</small></button></li>`;
+  ul.innerHTML = (favs.length ? '<li class="cap">Favoriten</li>' + favs.map(row).join('') : '') +
+    (rec.length ? '<li class="cap">Zuletzt</li>' + rec.map((r, i) => row(r, i + favs.length)).join('') : '');
+}
+async function doSearch(q){
+  if(searchAbort) searchAbort.abort();
+  searchAbort = new AbortController();
+  const c = S.pos || (map && {lat:map.getCenter().lat, lon:map.getCenter().lng});
+  S.lastSearched = q;
+  let url = `${CFG.photon}/api/?q=${encodeURIComponent(q)}&limit=6&lang=de`;
+  if(c && OPT.bias) url += `&lat=${c.lat.toFixed(1)}&lon=${c.lon.toFixed(1)}`;   // nur grob gerundet
+  try{
+    const j = await (await fetch(url, {signal:searchAbort.signal})).json();
+    const list = (j.features || []).map(placeFrom);
+    if(list.length) renderResults(list); else $('results').innerHTML = '<li class="cap">Nichts gefunden</li>';
+  }catch(e){ if(e.name !== 'AbortError') $('results').innerHTML = '<li class="cap">Suche nicht erreichbar</li>'; }
+}
+function onQuery(){
+  const q = $('q').value.trim(); $('qClear').hidden = !$('q').value;
+  clearTimeout(searchT);
+  if(q.length < 3){ showRecents(); return; }
+  if(OPT.typeahead) searchT = setTimeout(() => doSearch(q), 300);
+  else if(S.lastSearched !== q) $('results').innerHTML = '<li class="cap">Enter oder Lupe startet die Suche</li>';
+}
+function closeSearch(){ $('results').innerHTML = ''; $('q').blur(); $('osk').hidden = true; }
+$('q').addEventListener('input', onQuery);
+$('q').addEventListener('focus', () => { $('pick').hidden = true; if(S.kbd) $('osk').hidden = false; onQuery(); });
+function submitSearch(){
+  const q = $('q').value.trim(), b = $('results').querySelector('button');
+  if(q.length < 2){ $('q').focus(); return; }
+  if(S.lastSearched === q && b) b.click(); else { clearTimeout(searchT); doSearch(q); }
+}
+$('q').addEventListener('keydown', e => { if(e.key === 'Enter') submitSearch(); });
+$('qGo').onclick = submitSearch;
+$('qClear').onclick = () => { $('q').value = ''; onQuery(); $('q').focus(); };
+$('results').addEventListener('click', e => {
+  const b = e.target.closest('button'); if(!b) return;
+  const d = $('results')._items[+b.dataset.i]; if(!d) return; $('q').value = d.name; $('qClear').hidden = false; closeSearch(); chooseDest(d);
+});
+
+/* Bildschirmtastatur für Touch-Displays ohne Tastatur */
+(function buildOsk(){
+  const rows = ['1234567890ß', 'qwertzuiopü', 'asdfghjklöä', 'yxcvbnm-.'];
+  $('osk').innerHTML = rows.map(r => '<div>' + [...r].map(c => `<button data-k="${c}">${c}</button>`).join('') + '</div>').join('') +
+    '<div><button class="w" data-k="go">Suchen</button><button class="sp" data-k=" ">Leerzeichen</button><button class="w" data-k="back">⌫</button></div>';
+  $('osk').addEventListener('pointerdown', e => {
+    const b = e.target.closest('button'); if(!b) return; e.preventDefault();
+    const k = b.dataset.k, q = $('q');
+    if(k === 'go'){ submitSearch(); return; }
+    q.value = k === 'back' ? q.value.slice(0, -1) : q.value + k;
+    onQuery();
+  });
+})();
+function applyKbd(){ $('kbdBtn').setAttribute('aria-pressed', S.kbd); $('q').setAttribute('inputmode', S.kbd ? 'none' : 'search'); if(!S.kbd) $('osk').hidden = true; }
+$('kbdBtn').onclick = () => { S.kbd = !S.kbd; store.set('kbd', S.kbd); applyKbd(); $('q').focus(); if(S.kbd) $('osk').hidden = false; };
+applyKbd();
+
+/* ---------- Ziel wählen & Route ---------- */
+async function openPick(ll){
+  closeSearch(); if(S.route) return;
+  S.pick = {name:'Markierter Ort', sub:ll.lat.toFixed(5) + ', ' + ll.lng.toFixed(5), lat:ll.lat, lon:ll.lng};
+  pin.setLngLat([ll.lng, ll.lat]).addTo(map);
+  $('pickName').textContent = S.pick.name; $('pickSub').textContent = S.pick.sub; $('pick').hidden = false;
+  $('pickHere').hidden = S.gpsOk;
+  const mine = S.pick;
+  try{
+    const j = await (await fetch(`${CFG.photon}/reverse?lat=${ll.lat}&lon=${ll.lng}&lang=de`)).json();
+    if(j.features && j.features[0] && S.pick === mine){
+      const p = placeFrom(j.features[0]); mine.name = p.name; mine.sub = p.sub;
+      $('pickName').textContent = p.name; $('pickSub').textContent = p.sub;
+    }
+  }catch(e){}
+}
+$('pickX').onclick = () => { $('pick').hidden = true; pin.remove(); };
+$('pickGo').onclick = () => { $('pick').hidden = true; chooseDest(S.pick); };
+$('pickHere').onclick = () => { $('pick').hidden = true; pin.remove(); setGps('sim', 'MANUELL'); onFix({lat:S.pick.lat, lon:S.pick.lon, speed:0, heading:null}); };
+
+async function fetchRoute(from, to, heading){
+  const start = {lat:from.lat, lon:from.lon};
+  if(heading != null) start.heading = Math.round(heading);
+  const body = {locations:[start, {lat:to.lat, lon:to.lon}], costing:'auto', units:'kilometers', language:'de-DE'};
+  const avoid = {};
+  if(OPT.noHighway) avoid.use_highways = 0;
+  if(OPT.noToll) avoid.use_tolls = 0;
+  if(OPT.noFerry) avoid.use_ferry = 0;
+  if(Object.keys(avoid).length) body.costing_options = {auto: avoid};
+  const res = await fetch(CFG.routing + '/route?json=' + encodeURIComponent(JSON.stringify(body)));
+  const j = await res.json();
+  if(!res.ok || !j.trip) throw new Error(j.error || 'Keine Route');
+  const leg = j.trip.legs[0], coords = decode6(leg.shape), cum = [0];
+  for(let i = 1; i < coords.length; i++) cum.push(cum[i-1] + dist({lon:coords[i-1][0], lat:coords[i-1][1]}, {lon:coords[i][0], lat:coords[i][1]}));
+  const man = leg.maneuvers.map(m => ({
+    type:m.type, text:m.instruction, alert:m.verbal_transition_alert_instruction, pre:m.verbal_pre_transition_instruction,
+    begin:m.begin_shape_index, end:m.end_shape_index, time:m.time, len:m.length, exit:m.roundabout_exit_count
+  }));
+  const suf = new Array(man.length + 1).fill(0);
+  for(let i = man.length - 1; i >= 0; i--) suf[i] = suf[i+1] + man[i].time;
+  return {coords, cum, man, suf, total:cum[cum.length-1], time:j.trip.summary.time};
+}
+async function chooseDest(d){
+  S.dest = d;
+  if(OPT.recents && !d.fav) store.set('recent', [d, ...store.get('recent', []).filter(r => r.name !== d.name || r.sub !== d.sub)].slice(0, 6));
+  pin.setLngLat([d.lon, d.lat]).addTo(map);
+  $('dName').textContent = d.name; $('dSub').textContent = d.sub || '';
+  $('fDur').textContent = $('fDist').textContent = $('fEta').textContent = '–';
+  $('sheet').hidden = false; $('sheet').classList.toggle('withspeed', !$('speed').hidden);
+  if(!S.pos){
+    map.flyTo({center:[d.lon, d.lat], zoom:14});
+    toast('Noch kein Standort. Tippe auf die Karte und wähle „Standort hier setzen“.', 6000);
+    $('sheet').hidden = true; S.dest = null; S.pendingDest = d; return;
+  }
+  try{
+    S.route = await fetchRoute(S.pos, d);
+    setRouteLine(S.route.coords);
+    $('fDur').textContent = fmtDur(S.route.time); $('fDist').textContent = fmtDist(S.route.total); $('fEta').textContent = fmtClock(S.route.time);
+    const b = S.route.coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(S.route.coords[0], S.route.coords[0]));
+    S.follow = false; $('locate').classList.remove('on');
+    map.fitBounds(b, {padding:{top:110, bottom:230, left:60, right:100}, pitch:0, bearing:0, duration:900});
+  }catch(e){ toast('Keine Route gefunden: ' + e.message); clearRoute(); }
+}
+function clearRoute(){
+  S.route = null; S.dest = null; setRouteLine([]); pin.remove(); $('sheet').hidden = true; $('q').value = ''; $('qClear').hidden = true;
+}
+$('sheetX').onclick = clearRoute;
+$('goBtn').onclick = () => startNav(false);
+$('demoBtn').onclick = () => startNav(true);
+
+/* ---------- Zielführung ---------- */
+function startNav(demo){
+  if(!S.route) return;
+  S.nav = true; S.follow = true; S.snapIdx = 0; S.off = 0;
+  $('sheet').hidden = true; $('search').hidden = true; $('banner').hidden = false; $('bar').hidden = false; $('locate').classList.add('on');
+  say(S.route.man[0].pre || S.route.man[0].text);
+  if(navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { S.wake = l; }).catch(() => {});
+  if(demo){
+    setGps('sim', 'DEMO');
+    S.sim = {along:0, i:0, timer:setInterval(simTick, 1000)}; simTick();
+  }else onFix({lat:S.pos.lat, lon:S.pos.lon, speed:S.speed, heading:S.heading, acc:S.pos.acc});
+}
+function endNav(arrived){
+  if(S.sim){ clearInterval(S.sim.timer); S.sim = null; setGps('', 'GPS'); }
+  S.nav = false;
+  if(S.wake){ S.wake.release().catch(() => {}); S.wake = null; }
+  $('banner').hidden = true; $('bar').hidden = true; $('search').hidden = false;
+  clearRoute();
+  map.easeTo({pitch:0, bearing:0, zoom:15, padding:{top:0, bottom:0, left:0, right:0}, duration:800});
+  if(arrived){ toast('Ziel erreicht'); say('Sie haben Ihr Ziel erreicht.'); }
+}
+$('endBtn').onclick = () => endNav(false);
+
+function guide(){
+  const R = S.route, n = R.coords.length - 2;
+  let s = snap(R, S.pos, Math.max(0, S.snapIdx - 3), Math.min(n, S.snapIdx + 150));
+  if(s.d > 80) s = snap(R, S.pos, 0, n);
+  // Abseits der Route? Dann neu berechnen.
+  if(!S.sim && s.d > 60 && S.pos.acc < 60){
+    if(++S.off >= 3 && Date.now() - S.lastReroute > 8000){ reroute(); }
+    if(S.off >= 3) return null;
+  }else S.off = 0;
+  S.snapIdx = s.i;
+  const along = R.cum[s.i] + s.t*(R.cum[s.i+1] - R.cum[s.i]), rest = R.total - along;
+  if(rest < 25){ endNav(true); return null; }
+
+  let k = R.man.findIndex(m => m.begin > s.i); if(k < 0) k = R.man.length - 1;
+  const m = R.man[k], dTo = Math.max(0, R.cum[m.begin] - along);
+  const cur = R.man[Math.max(0, k-1)], span = R.cum[cur.end] - R.cum[cur.begin];
+  const remT = (span > 0 ? Math.max(0, Math.min(1, (R.cum[cur.end] - along)/span)) : 0)*cur.time + R.suf[k];
+
+  if(S.manShown !== m){ S.manShown = m; $('manIcon').innerHTML = manSvg(m); $('manText').textContent = m.text;
+    const nx = R.man[k+1]; $('manNext').hidden = !nx; if(nx){ $('nextIcon').innerHTML = manSvg(nx); $('nextText').textContent = nx.text; } }
+  $('manDist').textContent = fmtDist(dTo);
+  $('nEta').textContent = fmtClock(remT); $('nDur').textContent = fmtDur(remT); $('nDist').textContent = fmtDist(rest);
+
+  // Sprachansagen: Vorankündigung und direkt vor dem Manöver
+  const v = S.speed, far = v > 25 ? 1500 : v > 14 ? 600 : 250, near = Math.max(35, v*5);
+  if(!m.saidNear && dTo <= near){ m.saidNear = m.saidFar = true; say(m.pre || m.text); }
+  else if(!m.saidFar && dTo <= far && dTo > near*1.8){ m.saidFar = true; say('In ' + spoken(dTo) + ': ' + (m.alert || m.text)); }
+
+  setRouteLine([[s.lon, s.lat], ...R.coords.slice(s.i + 1)]);
+  const a = R.coords[s.i], b = R.coords[s.i+1];
+  return {lon:s.lon, lat:s.lat, hd: bearing({lon:a[0], lat:a[1]}, {lon:b[0], lat:b[1]})};
+}
+async function reroute(){
+  S.lastReroute = Date.now(); toast('Route wird neu berechnet'); say('Route wird neu berechnet.');
+  try{
+    const R = await fetchRoute(S.pos, S.dest, S.speed > 2 ? S.heading : null);
+    if(!S.nav) return;
+    S.route = R; S.snapIdx = 0; S.off = 0; S.manShown = null; setRouteLine(R.coords);
+  }catch(e){ toast('Neuberechnung fehlgeschlagen. Nächster Versuch folgt.'); }
+}
+function simTick(){
+  const R = S.route, sim = S.sim; if(!R || !sim) return;
+  while(sim.i < R.coords.length - 2 && R.cum[sim.i+1] < sim.along) sim.i++;
+  const m = R.man.find(m => m.end > sim.i) || R.man[R.man.length-1];
+  const v = Math.max(4, Math.min(38, m.time > 0 ? m.len*1000/m.time : 10));
+  const seg = R.cum[sim.i+1] - R.cum[sim.i], t = seg ? Math.min(1, (sim.along - R.cum[sim.i])/seg) : 0;
+  const a = R.coords[sim.i], b = R.coords[sim.i+1];
+  sim.along += v*CFG.simFactor;
+  onFix({lat:a[1]+t*(b[1]-a[1]), lon:a[0]+t*(b[0]-a[0]), speed:v, heading:bearing({lon:a[0],lat:a[1]}, {lon:b[0],lat:b[1]}), acc:5, sim:true});
+}
+
+/* ---------- Werkzeuge ---------- */
+$('locate').onclick = () => {
+  if(!S.pos){ toast('Noch kein Standort. Tippe auf die Karte, um ihn zu setzen.'); return; }
+  S.follow = true; $('locate').classList.add('on');
+  if(S.nav) camera(shown || S.pos, shown ? shown.hd : S.heading); else map.easeTo({center:[S.pos.lon, S.pos.lat], zoom:Math.max(map.getZoom(), 15), bearing:0, pitch:0});
+};
+$('zin').onclick = () => map && map.zoomIn();
+$('zout').onclick = () => map && map.zoomOut();
+$('voiceBtn').setAttribute('aria-pressed', S.voice);
+$('voiceBtn').onclick = () => {
+  S.voice = !S.voice; store.set('voice', S.voice); $('voiceBtn').setAttribute('aria-pressed', S.voice);
+  toast(S.voice ? 'Sprachansagen an' : 'Sprachansagen aus', 1500);
+  if(S.voice) say('Sprachansagen an'); else if(APP) APP.stop(); else if(window.speechSynthesis) speechSynthesis.cancel();
+};
+
+/* ---------- Favoriten ---------- */
+function saveFav(k){
+  if(!S.dest) return;
+  const fav = store.get('fav', {}); fav[k] = {name:S.dest.name, sub:S.dest.sub, lat:S.dest.lat, lon:S.dest.lon, fav:true}; store.set('fav', fav);
+  toast((k === 'home' ? 'Zuhause' : 'Arbeit') + ' gespeichert', 1800);
+}
+$('saveHome').onclick = () => saveFav('home');
+$('saveWork').onclick = () => saveFav('work');
+
+/* ---------- Einstellungen ---------- */
+function syncSettings(){
+  document.querySelectorAll('.sw[data-o]').forEach(b => b.setAttribute('aria-checked', !!OPT[b.dataset.o]));
+  $('oDark').setAttribute('aria-checked', S.theme === 'dark');
+  $('oFs').setAttribute('aria-checked', !!document.fullscreenElement);
+  $('uDay').value = CFG.styleDay; $('uNight').value = CFG.styleNight; $('uRoute').value = CFG.routing; $('uPhoton').value = CFG.photon;
+  if(APP){
+    const st = APP.ttsStatus();
+    $('ttsBox').hidden = false;
+    $('ttsInfo').textContent = st === 'ok' ? 'Die Sprachausgabe des Geräts ist bereit.'
+      : st === 'nolang' ? 'Die installierte Sprachausgabe hat keine deutsche Stimme. Bitte in den Einstellungen eine deutsche Stimme laden.'
+      : 'Auf diesem Gerät ist keine Sprachausgabe eingerichtet, Ansagen bleiben stumm. Auf GrapheneOS ist keine vorinstalliert: eine freie Sprachausgabe mit deutscher Stimme installieren (zum Beispiel SherpaTTS oder eSpeak NG) und dort als Standard wählen.';
+  }
+}
+$('oFs').hidden = !!APP; $('oSecure').hidden = !APP;
+if(APP) APP.setSecure(!!OPT.secure);
+$('setBtn').onclick = () => { closeSearch(); syncSettings(); $('settings').hidden = false; };
+$('setX').onclick = () => { $('settings').hidden = true; };
+document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
+  const k = b.dataset.o; OPT[k] = !OPT[k]; store.set('opt', OPT); b.setAttribute('aria-checked', OPT[k]);
+  if(k === 'secure' && APP) APP.setSecure(OPT[k]);
+  if(k === 'recents' && !OPT[k]) store.set('recent', []);
+  if(/^no/.test(k) && S.route && !S.nav && S.dest) chooseDest(S.dest);
+});
+$('oDark').onclick = async () => {
+  S.theme = S.theme === 'dark' ? 'light' : 'dark'; store.set('theme', S.theme);
+  document.documentElement.dataset.theme = S.theme; $('oDark').setAttribute('aria-checked', S.theme === 'dark');
+  if(map) map.setStyle(await styleFor(S.theme));
+};
+$('oFs').onclick = () => {
+  try{ (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(syncSettings, () => {}); }catch(e){}
+};
+$('wipe').onclick = () => { store.set('recent', []); store.set('fav', {}); toast('Verlauf und Favoriten gelöscht', 2000); };
+$('uSave').onclick = async () => {
+  const v = {styleDay:$('uDay').value.trim(), styleNight:$('uNight').value.trim(), routing:$('uRoute').value.trim(), photon:$('uPhoton').value.trim()};
+  for(const k in v) if(!okUrl(v[k])){ toast('Bitte nur vollständige https-Adressen eintragen.'); return; }
+  store.set('servers', v); loadCfg(); nightOk = null; syncSettings();
+  if(map) map.setStyle(await styleFor(S.theme));
+  toast('Dienste gespeichert', 2000);
+};
+$('uReset').onclick = async () => { store.set('servers', {}); loadCfg(); nightOk = null; syncSettings(); if(map) map.setStyle(await styleFor(S.theme)); toast('Standard-Dienste aktiv', 2000); };
+$('ttsOpen').onclick = () => { if(APP) APP.openTtsSettings(); };
+
+/* ---------- Ziele aus anderen Apps (geo:-Links) und Zurück-Taste ---------- */
+window.navOpenUri = function(uri){
+  if(!uri || S.nav) { if(S.nav) toast('Erst die laufende Zielführung beenden.'); return; }
+  let q = null, lat = NaN, lon = NaN, label = '';
+  const m = /^geo:([^?;]*)[^?]*(?:\?(.*))?$/i.exec(uri), g = /^google\.navigation:(.*)$/i.exec(uri);
+  const params = new URLSearchParams(m ? (m[2] || '') : g ? g[1] : '');
+  if(m){ const c = m[1].split(','); lat = parseFloat(c[0]); lon = parseFloat(c[1]); }
+  if(params.get('q')){
+    const c = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:\((.*)\))?\s*$/.exec(params.get('q'));
+    if(c){ lat = parseFloat(c[1]); lon = parseFloat(c[2]); label = c[3] || ''; } else q = params.get('q').trim();
+  }
+  $('settings').hidden = true; $('pick').hidden = true;
+  if(q){ if(S.route) clearRoute(); $('q').value = q.slice(0, 200); $('qClear').hidden = false; doSearch($('q').value); return; }
+  if(isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat || lon)){
+    chooseDest({name: label.slice(0, 80) || 'Geteilter Ort', sub: lat.toFixed(5) + ', ' + lon.toFixed(5), lat, lon});
+  }
+};
+window.navBack = function(){
+  if(!$('settings').hidden){ $('settings').hidden = true; return true; }
+  if(!$('osk').hidden || $('results').innerHTML){ closeSearch(); return true; }
+  if(!$('pick').hidden){ $('pickX').click(); return true; }
+  if(!$('sheet').hidden){ clearRoute(); return true; }
+  return false;
+};
+
+/* Nach „Standort hier setzen“ ein vorgemerktes Ziel fortsetzen */
+const _onFix = onFix;
+onFix = function(f){ _onFix(f); S.gpsOk = true; if(S.pendingDest){ const d = S.pendingDest; S.pendingDest = null; chooseDest(d); } };
+
+initMap().then(() => { if(APP){ const u = APP.takeIntent(); if(u) navOpenUri(u); } });

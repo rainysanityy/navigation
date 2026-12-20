@@ -2,16 +2,18 @@ plugins {
     id 'com.android.application'
 }
 
+def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+
 android {
-    namespace 'de.kursnavi.app'
+    namespace 'io.github.rainysanityy.navigation'
     compileSdk 34
 
     defaultConfig {
-        applicationId 'de.kursnavi.app'
+        applicationId 'io.github.rainysanityy.navigation'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode run
+        versionName "1.${run}"
     }
 
     compileOptions {
@@ -19,7 +21,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    // Die Oberfläche liegt nur einmal im Repo (web/navi.html) und wird von hier in die App gepackt.
+    // Die Oberfläche liegt nur einmal im Repo (web/) und wird von hier in die App gepackt.
     sourceSets {
         main { assets.srcDirs = ['../web'] }
     }
