@@ -19,7 +19,7 @@ const CFG = {gpsBridge:'gps', traffic:'autobahn', simFactor:3};   // traffic: We
 const okUrl = u => typeof u === 'string' && (/^https:\/\/[^\s]+$/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s]*)?$/.test(u));
 function loadCfg(){ const u = store.get('servers', {}); for(const k in DEFAULTS) CFG[k] = (okUrl(u[k]) ? u[k] : DEFAULTS[k]).replace(/\/+$/, ''); }
 loadCfg();
-const OPT = Object.assign({limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
+const OPT = Object.assign({mapLook:true, limits:true, park:true, speedo:true, zoomBtns:!(navigator.maxTouchPoints > 1), dynamic:true, relief:false, pois:true, stops:false, traffic:false, typeahead:false, bias:true, recents:true, secure:false, noHighway:false, noToll:false, noFerry:false}, store.get('opt', {}));
 const APP = window.NavNative || null;   // nur in der Android-App vorhanden
 
 
@@ -205,7 +205,30 @@ function say(text){
 }
 
 /* ---------- Karte ---------- */
+// Eigene Kartenoptik: Stil laden, prüfen und umfärben (maptheme.js). Gelingt das nicht, gilt der Originalstil.
+let styleCache = null;
+function absoluteStyle(st){
+  const ok = u => typeof u !== 'string' || /^https:\/\//.test(u);
+  if(!ok(st.glyphs) || (typeof st.sprite === 'string' && !ok(st.sprite))) return false;
+  if(Array.isArray(st.sprite) && st.sprite.some(x => !x || !ok(x.url))) return false;
+  for(const k in (st.sources || {})){ const s = st.sources[k] || {}; if(!ok(s.url) || (Array.isArray(s.tiles) && s.tiles.some(u => !ok(u)))) return false; }
+  return true;
+}
+async function themedStyle(theme){
+  if(!OPT.mapLook || !window.navMapTheme) return null;
+  try{
+    if(!styleCache || styleCache.url !== CFG.styleDay){
+      const r = await api(CFG.styleDay, {max:4e6});
+      if(!r.ok || !Array.isArray(r.json.layers) || r.json.layers.length > 500 || !absoluteStyle(r.json)) return null;
+      styleCache = {url:CFG.styleDay, json:r.json};
+    }
+    const st = window.navMapTheme(styleCache.json, theme === 'dark');
+    return st !== styleCache.json ? st : null;
+  }catch(e){ return null; }
+}
 async function styleFor(theme){
+  const themed = await themedStyle(theme);
+  if(themed) return themed;
   if(theme === 'light') return CFG.styleDay;
   if(nightOk === null){ try{ nightOk = (await api(CFG.styleNight, {raw:true})).ok; }catch(e){ nightOk = false; } }
   return nightOk ? CFG.styleNight : CFG.styleDay;
@@ -217,9 +240,18 @@ function addRouteLayers(){
   map.addSource('route-alt', {type:'geojson', data: S.altGeo || {type:'FeatureCollection', features:[]}});
   const first = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
   const lay = {'line-cap':'round', 'line-join':'round'};
+  // Sanfter Schein unter der Route und Richtungspfeile darauf
+  if(!map.hasImage('nav-chev')){
+    const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+    x.strokeStyle = '#fff'; x.lineWidth = 5; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(11, 7); x.lineTo(21, 16); x.lineTo(11, 25); x.stroke();
+    map.addImage('nav-chev', x.getImageData(0, 0, 32, 32), {pixelRatio:2});
+  }
+  map.addLayer({id:'route-glow', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[0], 'line-opacity':.28, 'line-blur':8, 'line-width':['interpolate',['linear'],['zoom'],6,10,18,40]}}, first);
   map.addLayer({id:'route-alt', type:'line', source:'route-alt', layout:lay, paint:{'line-color':S.theme === 'dark' ? '#7f8aa0' : '#8a94a6', 'line-opacity':.85, 'line-width':['interpolate',['linear'],['zoom'],6,3,18,14]}}, first);
   map.addLayer({id:'route-case', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[1], 'line-width':['interpolate',['linear'],['zoom'],6,5,18,24]}}, first);
   map.addLayer({id:'route-line', type:'line', source:'route', layout:lay, paint:{'line-color':routeColors()[0], 'line-width':['interpolate',['linear'],['zoom'],6,3,18,16]}}, first);
+  map.addLayer({id:'route-arrows', type:'symbol', source:'route', minzoom:12, layout:{'symbol-placement':'line', 'symbol-spacing':90, 'icon-image':'nav-chev',
+    'icon-size':['interpolate',['linear'],['zoom'],12,0.55,18,1], 'icon-allow-overlap':true, 'icon-ignore-placement':true}, paint:{'icon-opacity':.9}}, first);
 }
 // Geländerelief: Schattierung aus Höhenkacheln, unter Straßen und Beschriftung (nur wenn eingeschaltet)
 function addRelief(){
@@ -1229,13 +1261,14 @@ document.querySelectorAll('.sw[data-o]').forEach(b => b.onclick = () => {
   if(k === 'traffic') loadTraffic();
   if(k === 'pois' && map) applyPois();
   if(k === 'relief') addRelief();
+  if(k === 'mapLook' && map) styleFor(S.theme).then(st => map.setStyle(st));
   if(k === 'zoomBtns') applyZoomBtns();
   if(k === 'speedo') showSpeed();
   if(k === 'limits'){ if(OPT.limits && S.nav) loadLimits(S.along); else clearLimits(); }
   if(k === 'stops'){ if(OPT.stops && S.nav) loadStops(S.along); else clearStops(); }
   if(k === 'dynamic'){
     applyColors();
-    if(map && map.getLayer('route-line')){ const c = routeColors(); map.setPaintProperty('route-line', 'line-color', c[0]); map.setPaintProperty('route-case', 'line-color', c[1]); }
+    if(map && map.getLayer('route-line')){ const c = routeColors(); map.setPaintProperty('route-line', 'line-color', c[0]); map.setPaintProperty('route-case', 'line-color', c[1]); map.setPaintProperty('route-glow', 'line-color', c[0]); }
   }
   if(k === 'recents' && !OPT[k]) store.set('recent', []);
   if(/^no/.test(k) && S.route && !S.nav && S.dest) chooseDest(S.dest);
